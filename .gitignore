@@ -10,3 +10,7 @@ backup.sql
 observability
 .pytest_cache
 .ruff-cache
+
+# superpowers (brainstorm sessions, specs, plans) - local only
+.superpowers/
+docs/superpowers/
