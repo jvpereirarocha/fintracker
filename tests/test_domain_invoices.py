@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -66,3 +66,29 @@ def test_new_exceptions_map_to_expected_types() -> None:
     assert InvoiceNotFoundException().type == ExceptionType.NOT_FOUND
     assert CardHasInvoicesException().type == ExceptionType.BAD_REQUEST
     assert AccountHasCardsException().type == ExceptionType.BAD_REQUEST
+
+
+@pytest.mark.parametrize("closing_day", range(1, 32))
+def test_consecutive_cycles_never_share_a_reference_month(closing_day: int) -> None:
+    """The (card, year, month) unique index needs one invoice per month for every day pair"""
+    for due_day in range(1, 32):
+        seen: dict[tuple[int, int], date] = {}
+        purchase = date(2026, 1, 1)
+        while purchase.year < 2029:
+            cycle = invoice_cycle_for(purchase, closing_day=closing_day, due_day=due_day)
+            key = (cycle.reference_year, cycle.reference_month)
+            assert (
+                seen.setdefault(key, cycle.closing_date) == cycle.closing_date
+            ), f"closing {closing_day}, due {due_day}: two cycles fall due in {key}"
+            assert cycle.due_date >= cycle.closing_date
+            purchase = cycle.closing_date + timedelta(days=1)
+
+
+def test_due_after_closing_day_in_short_month_stays_in_closing_month() -> None:
+    # closes 30 / due 31: February closes 28/02 and is due the same day, March is due 31/03
+    assert invoice_cycle_for(date(2027, 2, 15), closing_day=30, due_day=31) == InvoiceCycle(
+        2027, 2, date(2027, 2, 28), date(2027, 2, 28)
+    )
+    assert invoice_cycle_for(date(2027, 3, 15), closing_day=30, due_day=31) == InvoiceCycle(
+        2027, 3, date(2027, 3, 30), date(2027, 3, 31)
+    )
