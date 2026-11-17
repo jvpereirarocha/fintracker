@@ -1,6 +1,8 @@
 from datetime import date
 from typing import Any, Protocol
 
+from app.domain.entities.accounts import AccountEntity, PartialUpdateAccount, SaveAccount
+from app.domain.entities.banks import BankData, BankEntity
 from app.domain.entities.categories import CategoryEntity, PartialUpdateCategory
 from app.domain.entities.users import UserEntity
 from app.domain.value_objects.auth import SavedUser, UserLogin
@@ -65,3 +67,27 @@ class AbstractCategoryRepository(AbstractRepository):
     def update(self, category_id: int, edit_category: PartialUpdateCategory) -> CategoryEntity: ...
 
     def delete(self, category_id: int) -> None: ...
+
+
+class AbstractBankRepository(AbstractRepository):
+    def search(self, search: str | None) -> list[BankEntity]: ...
+
+    def get_by_id(self, bank_id: int) -> BankEntity | None: ...
+
+    def upsert_many(self, banks: list[BankData]) -> int: ...
+
+
+class AbstractAccountRepository(AbstractRepository):
+    def save(self, new_account: SaveAccount, user_id: int) -> AccountEntity: ...
+
+    def fetch_one(self, account_id: int, user_id: int) -> AccountEntity | None: ...
+
+    def fetch_all(
+        self, user_id: int, limit: int, offset: int
+    ) -> tuple[list[AccountEntity], int]: ...
+
+    def update(
+        self, account_id: int, user_id: int, edit_account: PartialUpdateAccount
+    ) -> AccountEntity: ...
+
+    def delete(self, account_id: int, user_id: int) -> None: ...
