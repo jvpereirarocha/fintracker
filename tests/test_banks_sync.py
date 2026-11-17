@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 import pytest
@@ -12,7 +13,7 @@ from tests.fakes import FakeBankRepo
 
 
 def test_parse_banks_skips_invalid_and_keeps_null_code() -> None:
-    payload = [
+    payload: list[dict[str, Any]] = [
         {
             "ispb": "00000000",
             "name": "BCO DO BRASIL S.A.",
