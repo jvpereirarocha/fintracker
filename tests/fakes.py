@@ -12,7 +12,7 @@ from app.domain.abstractions.repositories import (
 )
 from app.domain.entities.accounts import AccountEntity, PartialUpdateAccount, SaveAccount
 from app.domain.entities.banks import BankData, BankEntity
-from app.domain.entities.cards import CardEntity, PartialUpdateCard, SaveCard
+from app.domain.entities.cards import CardEntity, CardSummary, PartialUpdateCard, SaveCard
 from app.domain.entities.invoices import InvoiceDetail, InvoiceEntity
 from app.domain.value_objects.dashboard import CategoryAmount, MonthlyTotals
 
@@ -69,6 +69,8 @@ class FakeAccountRepo(AbstractAccountRepository):
 
     def __init__(self, bank_repo: FakeBankRepo) -> None:
         self.bank_repo = bank_repo
+        # optional: fills AccountEntity.cards from these cards on every read
+        self.card_repo: FakeCardRepo | None = None
         self.accounts: dict[int, AccountEntity] = {}
         self.next_id = 1
 
@@ -92,13 +94,25 @@ class FakeAccountRepo(AbstractAccountRepository):
         self.next_id += 1
         return account
 
+    def _with_cards(self, account: AccountEntity) -> AccountEntity:
+        if self.card_repo is None:
+            return account
+        cards = tuple(
+            CardSummary(
+                card_id=card.card_id, name=card.name, last_four_digits=card.last_four_digits
+            )
+            for card in self.card_repo.cards.values()
+            if card.account_id == account.account_id
+        )
+        return replace(account, cards=cards)
+
     def fetch_one(self, account_id: int, user_id: int) -> AccountEntity | None:
         account = self.accounts.get(account_id)
-        return account if account and account.user_id == user_id else None
+        return self._with_cards(account) if account and account.user_id == user_id else None
 
     def fetch_all(self, user_id: int, limit: int, offset: int) -> tuple[list[AccountEntity], int]:
         mine = [account for account in self.accounts.values() if account.user_id == user_id]
-        return mine[offset : offset + limit], len(mine)
+        return [self._with_cards(account) for account in mine[offset : offset + limit]], len(mine)
 
     def update(
         self, account_id: int, user_id: int, edit_account: PartialUpdateAccount

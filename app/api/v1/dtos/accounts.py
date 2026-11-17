@@ -85,6 +85,14 @@ class UpdateAccountRequestDTO(BaseModel):
         return "nickname" in self.model_fields_set and self.nickname is None
 
 
+class CardSummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    card_id: int = Field(serialization_alias="cardId")
+    name: str
+    last_four_digits: str | None = Field(serialization_alias="lastFourDigits")
+
+
 class AccountResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -95,6 +103,7 @@ class AccountResponse(BaseModel):
     initial_balance: Decimal = Field(serialization_alias="initialBalance")
     initial_balance_date: date = Field(serialization_alias="initialBalanceDate")
     current_balance: Decimal = Field(serialization_alias="currentBalance")
+    cards: list[CardSummaryResponse]
 
     @field_serializer("initial_balance", "current_balance")
     def serialize_money(self, amount: Decimal) -> str:
