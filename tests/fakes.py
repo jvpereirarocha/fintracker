@@ -2,9 +2,11 @@ from datetime import date
 from typing import Any
 
 from app.domain.abstractions.repositories import (
+    AbstractBankRepository,
     AbstractTransactionRepository,
     AbstractUserRepository,
 )
+from app.domain.entities.banks import BankData, BankEntity
 from app.domain.value_objects.dashboard import CategoryAmount, MonthlyTotals
 
 
@@ -35,3 +37,19 @@ class FakeTransactionRepo(AbstractTransactionRepository):
     ) -> list[CategoryAmount]:
         self.calls.append({"user_id": user_id, "start_date": start_date, "end_date": end_date})
         return self.category_amounts
+
+
+class FakeBankRepo(AbstractBankRepository):
+    def __init__(self, banks: list[BankEntity] | None = None) -> None:
+        self.banks = banks or []
+        self.upserted: list[BankData] = []
+
+    def search(self, search: str | None) -> list[BankEntity]:
+        return self.banks
+
+    def get_by_id(self, bank_id: int) -> BankEntity | None:
+        return next((bank for bank in self.banks if bank.bank_id == bank_id), None)
+
+    def upsert_many(self, banks: list[BankData]) -> int:
+        self.upserted.extend(banks)
+        return len(banks)

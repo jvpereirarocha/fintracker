@@ -1,3 +1,4 @@
+import app.infra.database.orm_bank
 import app.infra.database.orm_category
 import app.infra.database.orm_transaction
 import app.infra.database.orm_user

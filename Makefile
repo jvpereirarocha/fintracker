@@ -2,7 +2,7 @@ COMPOSE      := docker compose
 COMPOSE_TEST := docker compose -f docker-compose.test.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help up down logs migrate test test-down test-local lint format typecheck
+.PHONY: help up down logs migrate sync-banks test test-down test-local lint format typecheck
 
 help: ## List available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -21,6 +21,9 @@ logs: ## Follow the API logs
 
 migrate: ## Apply migrations inside the running API container
 	$(COMPOSE) exec web alembic upgrade head
+
+sync-banks: ## Sync bank list from BrasilAPI into the running API's database
+	$(COMPOSE) exec web python -m app.infra.scripts.sync_banks
 
 # ------------------------------------------------------------------ tests
 
