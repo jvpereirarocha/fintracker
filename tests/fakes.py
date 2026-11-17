@@ -5,11 +5,13 @@ from typing import Any
 from app.domain.abstractions.repositories import (
     AbstractAccountRepository,
     AbstractBankRepository,
+    AbstractCardRepository,
     AbstractTransactionRepository,
     AbstractUserRepository,
 )
 from app.domain.entities.accounts import AccountEntity, PartialUpdateAccount, SaveAccount
 from app.domain.entities.banks import BankData, BankEntity
+from app.domain.entities.cards import CardEntity, PartialUpdateCard, SaveCard
 from app.domain.value_objects.dashboard import CategoryAmount, MonthlyTotals
 
 
@@ -118,3 +120,58 @@ class FakeAccountRepo(AbstractAccountRepository):
     def delete(self, account_id: int, user_id: int) -> None:
         assert self.fetch_one(account_id=account_id, user_id=user_id) is not None
         del self.accounts[account_id]
+
+
+class FakeCardRepo(AbstractCardRepository):
+    """In-memory cards honoring user scoping; `invoice_card_ids` are cards that have invoices"""
+
+    def __init__(self) -> None:
+        self.cards: dict[int, CardEntity] = {}
+        self.invoice_card_ids: set[int] = set()
+        self.next_id = 1
+
+    def save(self, new_card: SaveCard, user_id: int) -> CardEntity:
+        card = CardEntity(card_id=self.next_id, user_id=user_id, **vars(new_card))
+        self.cards[card.card_id] = card
+        self.next_id += 1
+        return card
+
+    def fetch_one(self, card_id: int, user_id: int) -> CardEntity | None:
+        card = self.cards.get(card_id)
+        return card if card and card.user_id == user_id else None
+
+    def fetch_all(
+        self, user_id: int, account_id: int | None, limit: int, offset: int
+    ) -> tuple[list[CardEntity], int]:
+        mine = [
+            card
+            for card in self.cards.values()
+            if card.user_id == user_id and account_id in (None, card.account_id)
+        ]
+        return mine[offset : offset + limit], len(mine)
+
+    def update(self, card_id: int, user_id: int, edit_card: PartialUpdateCard) -> CardEntity:
+        card = self.fetch_one(card_id=card_id, user_id=user_id)
+        assert card is not None
+        changes: dict[str, Any] = {
+            field: value
+            for field, value in vars(edit_card).items()
+            if value is not None and not field.startswith("clear_")
+        }
+        if edit_card.clear_last_four_digits:
+            changes["last_four_digits"] = None
+        if edit_card.clear_credit_limit:
+            changes["credit_limit"] = None
+        updated = replace(card, **changes)
+        self.cards[card_id] = updated
+        return updated
+
+    def delete(self, card_id: int, user_id: int) -> None:
+        assert self.fetch_one(card_id=card_id, user_id=user_id) is not None
+        del self.cards[card_id]
+
+    def has_invoices(self, card_id: int) -> bool:
+        return card_id in self.invoice_card_ids
+
+    def account_has_cards(self, account_id: int) -> bool:
+        return any(card.account_id == account_id for card in self.cards.values())

@@ -20,7 +20,7 @@ from app.usecases.accounts.create_account import CreateAccountUseCase
 from app.usecases.accounts.delete_account import DeleteAccountUseCase
 from app.usecases.accounts.edit_account import UpdateAccountUseCase
 from app.usecases.accounts.list_accounts import GetOneAccountUseCase, ListAccountsUseCase
-from tests.fakes import FakeAccountRepo, FakeBankRepo, FakeUserRepo
+from tests.fakes import FakeAccountRepo, FakeBankRepo, FakeCardRepo, FakeUserRepo
 
 VALID: dict[str, Any] = {
     "bankId": 1,
@@ -58,7 +58,7 @@ def client() -> Iterator[TestClient]:
         user_repo=users, account_repo=accounts, bank_repo=banks
     )
     overrides[get_delete_account_use_case] = lambda: DeleteAccountUseCase(
-        user_repo=users, account_repo=accounts
+        user_repo=users, account_repo=accounts, card_repo=FakeCardRepo()
     )
     yield TestClient(app)
     app.dependency_overrides.clear()

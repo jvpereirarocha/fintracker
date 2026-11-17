@@ -6,7 +6,8 @@ import pytest
 
 from app.domain.entities.accounts import PartialUpdateAccount, SaveAccount
 from app.domain.entities.banks import BankEntity
-from app.domain.exceptions.accounts import AccountNotFoundException
+from app.domain.entities.cards import SaveCard
+from app.domain.exceptions.accounts import AccountHasCardsException, AccountNotFoundException
 from app.domain.exceptions.banks import BankNotFoundException
 from app.domain.exceptions.users import UserNotFoundException
 from app.domain.value_objects.accounts import AccountType
@@ -15,7 +16,7 @@ from app.usecases.accounts.create_account import CreateAccountUseCase
 from app.usecases.accounts.delete_account import DeleteAccountUseCase
 from app.usecases.accounts.edit_account import UpdateAccountUseCase
 from app.usecases.accounts.list_accounts import GetOneAccountUseCase, ListAccountsUseCase
-from tests.fakes import FakeAccountRepo, FakeBankRepo, FakeUserRepo
+from tests.fakes import FakeAccountRepo, FakeBankRepo, FakeCardRepo, FakeUserRepo
 
 NEW = SaveAccount(
     bank_id=1,
@@ -122,7 +123,9 @@ def test_delete_account_of_other_user_raises_not_found(
     account_repo: FakeAccountRepo, bank_repo: FakeBankRepo
 ) -> None:
     created = _create(account_repo, bank_repo, user_id=1)
-    use_case = DeleteAccountUseCase(user_repo=FakeUserRepo(user_id=2), account_repo=account_repo)
+    use_case = DeleteAccountUseCase(
+        user_repo=FakeUserRepo(user_id=2), account_repo=account_repo, card_repo=FakeCardRepo()
+    )
 
     with pytest.raises(AccountNotFoundException):
         asyncio.run(use_case.execute(account_id=created.account_id, username="other"))
@@ -133,7 +136,9 @@ def test_delete_own_account_removes_it(
     account_repo: FakeAccountRepo, bank_repo: FakeBankRepo
 ) -> None:
     created = _create(account_repo, bank_repo)
-    use_case = DeleteAccountUseCase(user_repo=FakeUserRepo(user_id=1), account_repo=account_repo)
+    use_case = DeleteAccountUseCase(
+        user_repo=FakeUserRepo(user_id=1), account_repo=account_repo, card_repo=FakeCardRepo()
+    )
 
     asyncio.run(use_case.execute(account_id=created.account_id, username="me"))
 
@@ -196,3 +201,28 @@ def test_list_accounts_paginates_only_own_accounts(
     assert page.total_count == 3
     assert page.page == 2
     assert all(account.user_id == 1 for account in page.items)
+
+
+def test_delete_account_with_cards_raises_bad_request(
+    account_repo: FakeAccountRepo, bank_repo: FakeBankRepo
+) -> None:
+    created = _create(account_repo, bank_repo)
+    card_repo = FakeCardRepo()
+    card_repo.save(
+        new_card=SaveCard(
+            account_id=created.account_id,
+            name="Visa",
+            last_four_digits=None,
+            closing_day=5,
+            due_day=10,
+            credit_limit=None,
+        ),
+        user_id=1,
+    )
+    use_case = DeleteAccountUseCase(
+        user_repo=FakeUserRepo(user_id=1), account_repo=account_repo, card_repo=card_repo
+    )
+
+    with pytest.raises(AccountHasCardsException):
+        asyncio.run(use_case.execute(account_id=created.account_id, username="me"))
+    assert created.account_id in account_repo.accounts
