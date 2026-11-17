@@ -1263,7 +1263,9 @@ components:
           type: integer
           minimum: 1
           maximum: 31
-          description: Dia de vencimento; a fatura vence no primeiro `dueDay` após o fechamento.
+          description: |
+            Dia de vencimento. Se `dueDay > closingDay`, vence no mesmo mês do fechamento;
+            senão, no mês seguinte. Também é ajustado ao último dia do mês.
           example: 10
         creditLimit:
           description: Limite (> 0). Opcional.
