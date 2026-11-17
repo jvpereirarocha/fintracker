@@ -23,6 +23,8 @@ tags:
   - name: transactions
   - name: categories
   - name: dashboards
+  - name: banks
+  - name: accounts
 
 security:
   - bearerAuth: []
@@ -520,6 +522,171 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  # ---------------------------------------------------------------- banks
+  /api/v1/banks/:
+    get:
+      tags: [banks]
+      summary: Lista bancos brasileiros (globais, sem paginação)
+      description: |
+        Lista vinda da BrasilAPI, sincronizada fora do request (`make sync-banks`).
+        Ordenada por `code` crescente (bancos sem código no fim) e depois por `name`.
+        Lista vazia se a sincronização nunca rodou.
+      operationId: listBanks
+      parameters:
+        - name: search
+          in: query
+          description: |
+            Só dígitos → filtra pelo código exato (`260`). Outro texto → busca parcial no nome,
+            ignorando acentos e maiúsculas (`itau` acha `ITAÚ UNIBANCO S.A.`). Vazio → todos.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Bancos encontrados
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BankResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ------------------------------------------------------------- accounts
+  /api/v1/accounts/:
+    get:
+      tags: [accounts]
+      summary: Lista contas bancárias do usuário autenticado (paginado)
+      operationId: listAccounts
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: itemsPerPage
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        "200":
+          description: Página de contas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedAccounts"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [accounts]
+      summary: Cadastra conta bancária
+      operationId: createAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAccountRequest"
+      responses:
+        "201":
+          description: Conta criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "400":
+          $ref: "#/components/responses/AccountBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Usuário ou banco (`Bank with id <id> not found`) inexistente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/accounts/{account_id}:
+    parameters:
+      - $ref: "#/components/parameters/AccountId"
+    get:
+      tags: [accounts]
+      summary: Busca uma conta bancária
+      operationId: getAccount
+      responses:
+        "200":
+          description: Conta
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/AccountNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [accounts]
+      summary: Atualiza parcialmente conta bancária
+      description: |
+        Campo omitido mantém o valor atual. `nickname: null` apaga o apelido; `null` nos demais
+        campos é rejeitado com 422.
+      operationId: updateAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAccountRequest"
+      responses:
+        "200":
+          description: Conta atualizada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "400":
+          $ref: "#/components/responses/AccountBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Usuário, conta ou banco (`Bank with id <id> not found`) inexistente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [accounts]
+      summary: Remove conta bancária
+      operationId: deleteAccount
+      responses:
+        "204":
+          description: Removida, sem corpo
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/AccountNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -541,6 +708,11 @@ components:
       in: path
       required: true
       schema: { type: integer }
+    AccountId:
+      name: account_id
+      in: path
+      required: true
+      schema: { type: integer }
 
   schemas:
     # ---------- primitivos
@@ -554,6 +726,21 @@ components:
       pattern: '^\d{2}/\d{2}/\d{4}$'
       example: "13/11/2025"
       description: Data no formato DD/MM/YYYY.
+    SignedBrlAmount:
+      type: string
+      pattern: '^-?R\$\s?\d{1,3}(\.\d{3})*,\d{2}$'
+      example: "-R$ 150,00"
+      description: |
+        Valor BRL que aceita um `-` na frente (`-R$ 150,00`). Máximo em módulo
+        `R$ 999.999.999.999,99`.
+    SignedBrlAmountResponse:
+      type: string
+      example: "R$ -150,00"
+      description: Valor BRL na resposta; negativo sai com o sinal depois do `R$` (`R$ -150,00`).
+    AccountType:
+      type: string
+      enum: [checking, savings, salary]
+      description: "`checking` = conta corrente, `savings` = poupança, `salary` = conta salário."
     TypeOfTransaction:
       type: string
       enum: [income, expense]
@@ -716,6 +903,90 @@ components:
               items:
                 $ref: "#/components/schemas/CategoryResponse"
 
+    # ---------- banks
+    BankResponse:
+      type: object
+      required: [bankId, code, ispb, name, fullName]
+      properties:
+        bankId: { type: integer, example: 12 }
+        code:
+          type: [integer, "null"]
+          description: Código de compensação (COMPE). Alguns bancos não têm.
+          example: 260
+        ispb: { type: string, example: "18236120" }
+        name: { type: string, example: NU PAGAMENTOS - IP }
+        fullName: { type: string, example: NU PAGAMENTOS S.A. - INSTITUIÇÃO DE PAGAMENTO }
+
+    # ---------- accounts
+    SaveAccountRequest:
+      type: object
+      required: [bankId, accountType, initialBalance]
+      properties:
+        bankId:
+          type: integer
+          description: "`bankId` vindo de `GET /api/v1/banks/`."
+          example: 12
+        accountType:
+          $ref: "#/components/schemas/AccountType"
+        nickname:
+          type: [string, "null"]
+          maxLength: 60
+          example: Conta principal
+        initialBalance:
+          $ref: "#/components/schemas/SignedBrlAmount"
+        initialBalanceDate:
+          description: Data em que o saldo inicial valia. Omitido ou `null` → hoje.
+          oneOf:
+            - $ref: "#/components/schemas/BrDate"
+            - type: "null"
+    UpdateAccountRequest:
+      type: object
+      description: |
+        Todos opcionais. Omitido = mantém. `null` só é aceito em `nickname` (apaga o apelido);
+        nos demais retorna 422 (`cannot be null: <campos>`).
+      properties:
+        bankId: { type: integer }
+        accountType:
+          $ref: "#/components/schemas/AccountType"
+        nickname:
+          type: [string, "null"]
+          maxLength: 60
+        initialBalance:
+          $ref: "#/components/schemas/SignedBrlAmount"
+        initialBalanceDate:
+          $ref: "#/components/schemas/BrDate"
+    AccountResponse:
+      type: object
+      required:
+        [accountId, bank, accountType, nickname, initialBalance, initialBalanceDate, currentBalance]
+      properties:
+        accountId: { type: integer, example: 1 }
+        bank:
+          $ref: "#/components/schemas/BankResponse"
+        accountType:
+          $ref: "#/components/schemas/AccountType"
+        nickname: { type: [string, "null"], example: Conta principal }
+        initialBalance:
+          $ref: "#/components/schemas/SignedBrlAmountResponse"
+        initialBalanceDate:
+          $ref: "#/components/schemas/BrDate"
+        currentBalance:
+          allOf:
+            - $ref: "#/components/schemas/SignedBrlAmountResponse"
+          description: |
+            Saldo atual. Por enquanto igual a `initialBalance`; passa a considerar transações
+            (pix/dinheiro) e faturas pagas quando os meios de pagamento forem implementados.
+    PaginatedAccounts:
+      allOf:
+        - $ref: "#/components/schemas/PaginationMeta"
+        - type: object
+          required: [accounts]
+          properties:
+            accounts:
+              type: array
+              items:
+                $ref: "#/components/schemas/AccountResponse"
+
     # ---------- dashboards
     DashboardResponse:
       type: object
@@ -780,6 +1051,26 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     CategoryNotFound:
       description: "`Category with id <id> not found`"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    AccountNotFound:
+      description: |
+        Usuário do token não existe mais, ou `Account with id <id> not found` (conta inexistente
+        ou de outro usuário — nunca 403).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    AccountBadRequest:
+      description: |
+        Valor ou data em formato inválido:
+        - `Formato incorreto para o valor. Deve ter o formato R$ 1.000,00`
+        - `Valor muito alto. O máximo é R$ 999.999.999.999,99`
+        - `Formato incorreto para a data. Deve ter o formato DD/MM/YYYY. Exemplo: 13/11/2025`
+
+        Valor ou data enviados como não-texto (ex.: número) retornam 422.
       content:
         application/json:
           schema:
