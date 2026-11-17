@@ -90,7 +90,9 @@ class AdapterAccountRepo(AbstractAccountRepository):
             account.bank_id = edit_account.bank_id
         if edit_account.account_type is not None:
             account.account_type = edit_account.account_type.value
-        if edit_account.nickname is not None:
+        if edit_account.clear_nickname:
+            account.nickname = None
+        elif edit_account.nickname is not None:
             account.nickname = edit_account.nickname
         if edit_account.initial_balance is not None:
             account.initial_balance = edit_account.initial_balance

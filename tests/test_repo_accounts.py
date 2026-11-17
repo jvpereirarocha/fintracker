@@ -96,3 +96,16 @@ def test_delete_is_scoped_to_user() -> None:
     assert "bank_account.user_id = 7" in _executed_sql(session)
     session.delete.assert_called_once_with(account)
     session.commit.assert_called_once()
+
+
+def test_update_with_clear_nickname_sets_it_to_none() -> None:
+    session = MagicMock()
+    account, bank = _account_row()
+    session.execute.return_value.scalar_one.return_value = account
+    session.execute.return_value.one_or_none.return_value = (account, bank)
+
+    AdapterAccountRepo(session=session).update(
+        account_id=5, user_id=7, edit_account=PartialUpdateAccount(clear_nickname=True)
+    )
+
+    assert account.nickname is None

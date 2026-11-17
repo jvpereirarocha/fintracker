@@ -83,6 +83,7 @@ async def update_account(
         nickname=payload.nickname,
         initial_balance=payload.initial_balance,
         initial_balance_date=payload.initial_balance_date,
+        clear_nickname=payload.clears_nickname,
     )
     return await use_case.execute(
         account_id=account_id, edit_account=edit_account, username=request.state.user.sub

@@ -155,3 +155,60 @@ def test_list_accounts_uses_accounts_key(client: TestClient) -> None:
 def test_accounts_require_auth() -> None:
     app.dependency_overrides.clear()
     assert TestClient(app).get("/api/v1/accounts/").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [("initialBalance", 150), ("initialBalanceDate", 20261101), ("initialBalance", None)],
+)
+def test_create_account_rejects_non_string_money_and_dates_with_422(
+    client: TestClient, field: str, value: Any
+) -> None:
+    response = client.post("/api/v1/accounts/", json={**VALID, field: value})
+
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "field, value", [("initialBalance", 150), ("initialBalanceDate", 20261101)]
+)
+def test_patch_account_rejects_non_string_money_and_dates_with_422(
+    client: TestClient, field: str, value: Any
+) -> None:
+    client.post("/api/v1/accounts/", json=VALID)
+
+    assert client.patch("/api/v1/accounts/1", json={field: value}).status_code == 422
+
+
+@pytest.mark.parametrize("balance", ["R$ 1.000.000.000.000,00", "-R$ 1.000.000.000.000,00"])
+def test_create_account_rejects_balance_too_large_for_the_column(
+    client: TestClient, balance: str
+) -> None:
+    response = client.post("/api/v1/accounts/", json={**VALID, "initialBalance": balance})
+
+    assert response.status_code == 400
+
+
+def test_create_account_accepts_largest_balance_that_fits(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/accounts/", json={**VALID, "initialBalance": "R$ 999.999.999.999,99"}
+    )
+
+    assert response.status_code == 201
+
+
+def test_patch_account_with_null_nickname_clears_it(client: TestClient) -> None:
+    client.post("/api/v1/accounts/", json=VALID)
+
+    response = client.patch("/api/v1/accounts/1", json={"nickname": None})
+
+    assert response.status_code == 200
+    assert response.json()["nickname"] is None
+    assert client.get("/api/v1/accounts/1").json()["nickname"] is None
+
+
+@pytest.mark.parametrize("field", ["bankId", "accountType", "initialBalance", "initialBalanceDate"])
+def test_patch_account_with_null_required_field_returns_422(client: TestClient, field: str) -> None:
+    client.post("/api/v1/accounts/", json=VALID)
+
+    assert client.patch("/api/v1/accounts/1", json={field: None}).status_code == 422

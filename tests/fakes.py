@@ -104,8 +104,10 @@ class FakeAccountRepo(AbstractAccountRepository):
         changes = {
             field: value
             for field, value in vars(edit_account).items()
-            if value is not None and field != "bank_id"
+            if value is not None and field not in ("bank_id", "clear_nickname")
         }
+        if edit_account.clear_nickname:
+            changes["nickname"] = None
         if edit_account.bank_id is not None:
             changes["bank"] = self._bank(edit_account.bank_id)
         updated = replace(account, **changes)

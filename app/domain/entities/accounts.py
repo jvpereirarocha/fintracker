@@ -17,13 +17,14 @@ class SaveAccount:
 
 @dataclass(frozen=True)
 class PartialUpdateAccount:
-    """Fields left as None keep their current value"""
+    """Fields left as None keep their current value; clear_nickname removes the nickname"""
 
     bank_id: int | None = None
     account_type: AccountType | None = None
     nickname: str | None = None
     initial_balance: Decimal | None = None
     initial_balance_date: date | None = None
+    clear_nickname: bool = False
 
 
 @dataclass(frozen=True)
