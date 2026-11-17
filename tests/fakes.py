@@ -43,8 +43,10 @@ class FakeBankRepo(AbstractBankRepository):
     def __init__(self, banks: list[BankEntity] | None = None) -> None:
         self.banks = banks or []
         self.upserted: list[BankData] = []
+        self.searched: list[str | None] = []
 
     def search(self, search: str | None) -> list[BankEntity]:
+        self.searched.append(search)
         return self.banks
 
     def get_by_id(self, bank_id: int) -> BankEntity | None:
