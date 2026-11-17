@@ -34,8 +34,27 @@ def upgrade() -> None:
     op.create_index("bank_ispb_idx", "bank", ["ispb"], unique=True)
     op.create_index("bank_search_name_idx", "bank", ["search_name"], unique=False)
 
+    op.create_table(
+        "bank_account",
+        sa.Column("account_id", sa.Integer(), autoincrement=True, nullable=False),
+        sa.Column("user_id", sa.Integer(), nullable=False),
+        sa.Column("bank_id", sa.Integer(), nullable=False),
+        sa.Column("account_type", sa.String(length=20), nullable=False),
+        sa.Column("nickname", sa.String(length=60), nullable=True),
+        sa.Column("initial_balance", sa.Numeric(precision=14, scale=2), nullable=False),
+        sa.Column("initial_balance_date", sa.Date(), nullable=False),
+        sa.Column("created_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.Column("updated_at", sa.DateTime(), server_default=sa.text("now()"), nullable=False),
+        sa.ForeignKeyConstraint(["bank_id"], ["bank.bank_id"]),
+        sa.ForeignKeyConstraint(["user_id"], ["users.user_id"]),
+        sa.PrimaryKeyConstraint("account_id"),
+    )
+    op.create_index("bank_account_user_id_idx", "bank_account", ["user_id"], unique=False)
+
 
 def downgrade() -> None:
+    op.drop_index("bank_account_user_id_idx", table_name="bank_account")
+    op.drop_table("bank_account")
     op.drop_index("bank_search_name_idx", table_name="bank")
     op.drop_index("bank_ispb_idx", table_name="bank")
     op.drop_table("bank")
