@@ -1,0 +1,99 @@
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+
+from app.infra.database.orm_invoice import Invoice
+from app.infra.database.orm_transaction import Transaction
+from app.infra.repositories.invoices import AdapterInvoiceRepo
+from tests.conftest import seed_card
+
+
+def _add_invoice(session: Session, card_id: int, year: int, month: int) -> int:
+    invoice = Invoice(
+        card_id=card_id,
+        reference_year=year,
+        reference_month=month,
+        closing_date=date(year, month, 5),
+        due_date=date(year, month, 10),
+    )
+    session.add(invoice)
+    session.flush()
+    return invoice.invoice_id
+
+
+def _add_purchase(
+    session: Session, user_id: int, invoice_id: int, description: str, amount: str, day: int
+) -> int:
+    transaction = Transaction(  # type: ignore[call-arg]
+        description=description,
+        amount=Decimal(amount),
+        type_of_transaction="expense",
+        registration_date=date(2026, 10, day),
+        due_date=date(2026, 11, 10),
+        user_id=user_id,
+        category_id=None,
+        status="not_paid",
+        invoice_id=invoice_id,
+    )
+    session.add(transaction)
+    session.flush()
+    return transaction.transaction_id
+
+
+def test_list_by_card_totals_purchases_and_orders_newest_first(pg_session: Session) -> None:
+    user_id, _, card_id = seed_card(pg_session)
+    november = _add_invoice(pg_session, card_id, 2026, 11)
+    december = _add_invoice(pg_session, card_id, 2026, 12)
+    _add_purchase(pg_session, user_id, november, "iFood", "10.10", 7)
+    _add_purchase(pg_session, user_id, november, "Uber", "20.20", 8)
+
+    invoices = AdapterInvoiceRepo(session=pg_session).list_by_card(card_id=card_id, year=None)
+
+    assert [(i.invoice_id, i.total) for i in invoices] == [
+        (december, Decimal("0.00")),
+        (november, Decimal("30.30")),
+    ]
+    assert invoices[1].closing_date == date(2026, 11, 5)
+    assert invoices[1].due_date == date(2026, 11, 10)
+    assert invoices[1].paid_at is None
+
+
+def test_list_by_card_filters_by_year(pg_session: Session) -> None:
+    _, _, card_id = seed_card(pg_session)
+    _add_invoice(pg_session, card_id, 2026, 12)
+    january = _add_invoice(pg_session, card_id, 2027, 1)
+    other_card = seed_card(pg_session)[2]
+    _add_invoice(pg_session, other_card, 2027, 1)
+
+    invoices = AdapterInvoiceRepo(session=pg_session).list_by_card(card_id=card_id, year=2027)
+
+    assert [invoice.invoice_id for invoice in invoices] == [january]
+
+
+def test_fetch_one_returns_purchases_and_total(pg_session: Session) -> None:
+    user_id, _, card_id = seed_card(pg_session)
+    invoice_id = _add_invoice(pg_session, card_id, 2026, 11)
+    later = _add_purchase(pg_session, user_id, invoice_id, "Uber", "15.50", 20)
+    earlier = _add_purchase(pg_session, user_id, invoice_id, "Mercado", "100.00", 7)
+
+    detail = AdapterInvoiceRepo(session=pg_session).fetch_one(
+        invoice_id=invoice_id, card_id=card_id
+    )
+
+    assert detail is not None
+    assert detail.invoice.total == Decimal("115.50")
+    assert [p.transaction_id for p in detail.purchases] == [earlier, later]
+    assert detail.purchases[0].description == "Mercado"
+    assert detail.purchases[0].amount == Decimal("100.00")
+    assert detail.purchases[0].registration_date == date(2026, 10, 7)
+    assert detail.purchases[0].category_id is None
+
+
+def test_fetch_one_with_other_card_returns_none(pg_session: Session) -> None:
+    _, _, card_id = seed_card(pg_session)
+    invoice_id = _add_invoice(pg_session, card_id, 2026, 11)
+    other_card = seed_card(pg_session)[2]
+
+    repo = AdapterInvoiceRepo(session=pg_session)
+    assert repo.fetch_one(invoice_id=invoice_id, card_id=other_card) is None
