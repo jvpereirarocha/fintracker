@@ -1,0 +1,40 @@
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class InvoiceCycle:
+    """Reference month/year is the month of the due date"""
+
+    reference_year: int
+    reference_month: int
+    closing_date: date
+    due_date: date
+
+
+@dataclass(frozen=True)
+class InvoiceEntity:
+    invoice_id: int
+    card_id: int
+    reference_year: int
+    reference_month: int
+    closing_date: date
+    due_date: date
+    paid_at: date | None
+    total: Decimal
+
+
+@dataclass(frozen=True)
+class InvoicePurchase:
+    transaction_id: int
+    description: str
+    amount: Decimal
+    registration_date: date
+    category_id: int | None
+
+
+@dataclass(frozen=True)
+class InvoiceDetail:
+    invoice: InvoiceEntity
+    purchases: list[InvoicePurchase]

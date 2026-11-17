@@ -3,7 +3,9 @@ from typing import Any, Protocol
 
 from app.domain.entities.accounts import AccountEntity, PartialUpdateAccount, SaveAccount
 from app.domain.entities.banks import BankData, BankEntity
+from app.domain.entities.cards import CardEntity, PartialUpdateCard, SaveCard
 from app.domain.entities.categories import CategoryEntity, PartialUpdateCategory
+from app.domain.entities.invoices import InvoiceDetail, InvoiceEntity
 from app.domain.entities.users import UserEntity
 from app.domain.value_objects.auth import SavedUser, UserLogin
 from app.domain.value_objects.dashboard import CategoryAmount, DashboardValues, MonthlyTotals
@@ -91,3 +93,29 @@ class AbstractAccountRepository(AbstractRepository):
     ) -> AccountEntity: ...
 
     def delete(self, account_id: int, user_id: int) -> None: ...
+
+
+class AbstractCardRepository(AbstractRepository):
+    def save(self, new_card: SaveCard, user_id: int) -> CardEntity: ...
+
+    def fetch_one(self, card_id: int, user_id: int) -> CardEntity | None: ...
+
+    def fetch_all(
+        self, user_id: int, account_id: int | None, limit: int, offset: int
+    ) -> tuple[list[CardEntity], int]: ...
+
+    def update(self, card_id: int, user_id: int, edit_card: PartialUpdateCard) -> CardEntity: ...
+
+    def delete(self, card_id: int, user_id: int) -> None: ...
+
+    def has_invoices(self, card_id: int) -> bool: ...
+
+    def account_has_cards(self, account_id: int) -> bool: ...
+
+
+class AbstractInvoiceRepository(AbstractRepository):
+    """Card ownership is checked by the use case before any call"""
+
+    def list_by_card(self, card_id: int, year: int | None) -> list[InvoiceEntity]: ...
+
+    def fetch_one(self, invoice_id: int, card_id: int) -> InvoiceDetail | None: ...
