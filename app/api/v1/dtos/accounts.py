@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Literal
 
@@ -13,43 +13,14 @@ from pydantic import (
 
 from app.api.v1.dtos.banks import BankResponse
 from app.api.v1.dtos.pagination import Pagination
+from app.api.v1.dtos.parsers import parse_br_date, parse_signed_money
 from app.domain.business_logic.conversor import (
-    clean_signed_brl_format_to_decimal,
     format_date_to_brazilian_date_text_format,
     format_decimal_to_brl_format,
-    validate_date_format,
 )
-from app.domain.exceptions.transactions import InvalidFormatCurrencyException
 from app.domain.value_objects.accounts import AccountType
 
 ACCOUNT_TYPE = Literal["checking", "savings", "salary"]
-
-
-# bank_account.initial_balance is Numeric(14, 2): 12 digits before the decimal point
-BALANCE_LIMIT = Decimal("1000000000000")
-
-
-def _parse_balance(amount: object) -> Decimal | None:
-    if amount is None:
-        return None
-    if not isinstance(amount, str):
-        # ValueError becomes a 422 naming the field, instead of crashing the request
-        raise ValueError("must be a BRL text such as 'R$ 1.000,00' or '-R$ 150,00'")
-    balance = clean_signed_brl_format_to_decimal(amount=amount)
-    if abs(balance) >= BALANCE_LIMIT:
-        raise InvalidFormatCurrencyException(
-            message="Valor muito alto. O máximo é R$ 999.999.999.999,99"
-        )
-    return balance
-
-
-def _parse_date(date_reference: object) -> date | None:
-    if date_reference is None:
-        return None
-    if not isinstance(date_reference, str):
-        raise ValueError("must be a date text such as '01/11/2026'")
-    parsed: datetime | None = validate_date_format(date_reference=date_reference)
-    return parsed.date() if parsed else None
 
 
 class SaveAccountRequestDTO(BaseModel):
@@ -65,12 +36,12 @@ class SaveAccountRequestDTO(BaseModel):
     @field_validator("initial_balance", mode="before")
     @classmethod
     def validate_initial_balance(cls, amount: str) -> Decimal | None:
-        return _parse_balance(amount)
+        return parse_signed_money(amount)
 
     @field_validator("initial_balance_date", mode="before")
     @classmethod
     def validate_initial_balance_date(cls, date_reference: str | None) -> date | None:
-        return _parse_date(date_reference)
+        return parse_br_date(date_reference)
 
 
 class UpdateAccountRequestDTO(BaseModel):
@@ -90,12 +61,12 @@ class UpdateAccountRequestDTO(BaseModel):
     @field_validator("initial_balance", mode="before")
     @classmethod
     def validate_initial_balance(cls, amount: str | None) -> Decimal | None:
-        return _parse_balance(amount)
+        return parse_signed_money(amount)
 
     @field_validator("initial_balance_date", mode="before")
     @classmethod
     def validate_initial_balance_date(cls, date_reference: str | None) -> date | None:
-        return _parse_date(date_reference)
+        return parse_br_date(date_reference)
 
     @model_validator(mode="after")
     def reject_null_for_required_fields(self) -> "UpdateAccountRequestDTO":
