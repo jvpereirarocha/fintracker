@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from app.domain.value_objects.invoices import InvoiceStatus
+
 
 @dataclass(frozen=True)
 class InvoiceCycle:
@@ -37,4 +39,17 @@ class InvoicePurchase:
 @dataclass(frozen=True)
 class InvoiceDetail:
     invoice: InvoiceEntity
+    purchases: list[InvoicePurchase]
+
+
+@dataclass(frozen=True)
+class InvoiceView:
+    invoice: InvoiceEntity
+    status: InvoiceStatus
+
+
+@dataclass(frozen=True)
+class InvoiceDetailView:
+    invoice: InvoiceEntity
+    status: InvoiceStatus
     purchases: list[InvoicePurchase]

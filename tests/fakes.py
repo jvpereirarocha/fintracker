@@ -6,12 +6,14 @@ from app.domain.abstractions.repositories import (
     AbstractAccountRepository,
     AbstractBankRepository,
     AbstractCardRepository,
+    AbstractInvoiceRepository,
     AbstractTransactionRepository,
     AbstractUserRepository,
 )
 from app.domain.entities.accounts import AccountEntity, PartialUpdateAccount, SaveAccount
 from app.domain.entities.banks import BankData, BankEntity
 from app.domain.entities.cards import CardEntity, PartialUpdateCard, SaveCard
+from app.domain.entities.invoices import InvoiceDetail, InvoiceEntity
 from app.domain.value_objects.dashboard import CategoryAmount, MonthlyTotals
 
 
@@ -175,3 +177,21 @@ class FakeCardRepo(AbstractCardRepository):
 
     def account_has_cards(self, account_id: int) -> bool:
         return any(card.account_id == account_id for card in self.cards.values())
+
+
+class FakeInvoiceRepo(AbstractInvoiceRepository):
+    def __init__(self, invoices: list[InvoiceDetail] | None = None) -> None:
+        self.invoices = invoices or []
+
+    def list_by_card(self, card_id: int, year: int | None) -> list[InvoiceEntity]:
+        return [
+            detail.invoice
+            for detail in self.invoices
+            if detail.invoice.card_id == card_id and year in (None, detail.invoice.reference_year)
+        ]
+
+    def fetch_one(self, invoice_id: int, card_id: int) -> InvoiceDetail | None:
+        for detail in self.invoices:
+            if detail.invoice.invoice_id == invoice_id and detail.invoice.card_id == card_id:
+                return detail
+        return None
