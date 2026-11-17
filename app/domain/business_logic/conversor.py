@@ -36,6 +36,13 @@ def clean_brl_format_to_decimal(amount: str) -> Decimal:
     return Decimal(clean_value)
 
 
+def clean_signed_brl_format_to_decimal(amount: str) -> Decimal:
+    """Like clean_brl_format_to_decimal, but accepts one leading minus: "-R$ 150,00" """
+    if amount.startswith("-"):
+        return -clean_brl_format_to_decimal(amount=amount[1:])
+    return clean_brl_format_to_decimal(amount=amount)
+
+
 def validate_date_format(date_reference: str) -> datetime | None:
     expected_format = "%d/%m/%Y"
     try:
