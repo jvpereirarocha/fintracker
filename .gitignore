@@ -14,3 +14,5 @@ observability
 # superpowers (brainstorm sessions, specs, plans) - local only
 .superpowers/
 docs/superpowers/
+.mypy_cache/
+.ruff_cache/
