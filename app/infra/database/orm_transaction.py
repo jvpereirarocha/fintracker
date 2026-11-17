@@ -28,6 +28,10 @@ class Transaction:
     status: Mapped[TransactionStatus] = mapped_column(
         String(20), default=TransactionStatus.ALREADY_PAID
     )
+    # filled by the system for credit card purchases (stage 3)
+    invoice_id: Mapped[int | None] = mapped_column(
+        ForeignKey("invoice.invoice_id"), nullable=True, default=None
+    )
 
     @validates("due_date")
     def validate_due_date(self, key, value):
@@ -51,6 +55,7 @@ class Transaction:
             "registration_date",
         ),
         Index("transactions_category_id_idx", "category_id"),
+        Index("transactions_invoice_id_idx", "invoice_id"),
         Index(
             "description_expense_due_date_idx",
             "user_id",
