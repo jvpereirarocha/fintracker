@@ -2,6 +2,7 @@ import calendar
 from collections.abc import Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
 
 from sqlalchemy import case, delete, exists, extract, func, select
 from sqlalchemy.exc import IntegrityError
@@ -40,7 +41,9 @@ class AdapterTransactionRepo(AbstractTransactionRepository):
         self.session = session
 
     @staticmethod
-    def _to_entity(transaction: Transaction) -> TransactionEntity:
+    def _to_entity(
+        transaction: Transaction, purchase: tuple[Decimal, date] | None = None
+    ) -> TransactionEntity:
         return TransactionEntity(
             transaction_id=transaction.transaction_id,
             description=transaction.description,
@@ -60,7 +63,38 @@ class AdapterTransactionRepo(AbstractTransactionRepository):
             installment_group_id=transaction.installment_group_id,
             installment_number=transaction.installment_number,
             installment_total=transaction.installment_total,
+            purchase_amount=purchase[0] if purchase else None,
+            purchase_date=purchase[1] if purchase else None,
         )
+
+    def _to_entities(self, transactions: Sequence[Transaction]) -> list[TransactionEntity]:
+        """
+        Entities with purchase_amount/purchase_date set on installments: one grouped query
+        over the groups present gives each purchase's total and installment 1's date
+        """
+        group_ids = {t.installment_group_id for t in transactions if t.installment_group_id}
+        purchases: dict[UUID, tuple[Decimal, date]] = {}
+        if group_ids:
+            query = (
+                select(
+                    Transaction.installment_group_id,
+                    func.sum(Transaction.amount),
+                    func.min(Transaction.registration_date),
+                )
+                .where(Transaction.installment_group_id.in_(group_ids))
+                .where(Transaction.user_id.in_({t.user_id for t in transactions}))
+                .group_by(Transaction.installment_group_id)
+            )
+            purchases = {
+                group_id: (self._to_cents(total), first_date)
+                for group_id, total, first_date in self.session.execute(query).all()
+            }
+        return [
+            self._to_entity(
+                t, purchases.get(t.installment_group_id) if t.installment_group_id else None
+            )
+            for t in transactions
+        ]
 
     def _translate_integrity_error(self, exc: IntegrityError) -> TransactionAlreadyExistsException:
         self.session.rollback()
@@ -86,14 +120,14 @@ class AdapterTransactionRepo(AbstractTransactionRepository):
 
     def fetch_one(self, transaction_id: int, user_id: int) -> TransactionEntity | None:
         transaction = self._get_owned(transaction_id=transaction_id, user_id=user_id)
-        return self._to_entity(transaction) if transaction else None
+        return self._to_entities([transaction])[0] if transaction else None
 
     def fetch_group(self, transaction_id: int, user_id: int) -> list[TransactionEntity]:
         transaction = self._get_owned(transaction_id=transaction_id, user_id=user_id)
         if transaction is None:
             return []
         if transaction.installment_group_id is None:
-            return [self._to_entity(transaction)]
+            return self._to_entities([transaction])
         query = (
             select(Transaction)
             .where(
@@ -102,7 +136,7 @@ class AdapterTransactionRepo(AbstractTransactionRepository):
             )
             .order_by(Transaction.installment_number.asc(), Transaction.transaction_id.asc())
         )
-        return [self._to_entity(t) for t in self.session.execute(query).scalars().all()]
+        return self._to_entities(self.session.execute(query).scalars().all())
 
     def any_in_paid_invoice(self, transaction_ids: Sequence[int]) -> bool:
         if not transaction_ids:
@@ -176,7 +210,7 @@ class AdapterTransactionRepo(AbstractTransactionRepository):
 
         result = self.session.execute(statement=query)
         transactions: Sequence[Transaction] = result.scalars().all()
-        return [self._to_entity(transaction) for transaction in transactions], total_count
+        return self._to_entities(transactions), total_count
 
     def _invoice_ids_of(self, transaction_ids: Sequence[int], user_id: int) -> set[int]:
         if not transaction_ids:
@@ -308,7 +342,7 @@ class AdapterTransactionRepo(AbstractTransactionRepository):
             raise
 
         self._commit()
-        return [self._to_entity(transaction) for transaction in written]
+        return self._to_entities(written)
 
     def get_sum_of_transactions_by_interval(
         self,

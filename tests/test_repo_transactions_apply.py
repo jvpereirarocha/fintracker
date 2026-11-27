@@ -488,3 +488,49 @@ def test_any_in_paid_invoice(pg_session: Session) -> None:
     assert ctx.repo.any_in_paid_invoice([legacy.transaction_id, unpaid.transaction_id]) is False
     assert ctx.repo.any_in_paid_invoice([unpaid.transaction_id, paid.transaction_id]) is True
     assert ctx.repo.any_in_paid_invoice([]) is False
+
+
+def test_purchase_amount_and_date_filled_for_installments_only(pg_session: Session) -> None:
+    ctx = _ctx(pg_session)
+    [legacy] = ctx.repo.apply(TransactionChanges(user_id=ctx.user_id, rows=(_legacy_row(ctx),)))
+    assert (legacy.purchase_amount, legacy.purchase_date) == (None, None)
+    ids = _insert_installments(ctx, 3)
+
+    applied = ctx.repo.fetch_group(transaction_id=ids[0], user_id=ctx.user_id)
+    one = ctx.repo.fetch_one(transaction_id=ids[1], user_id=ctx.user_id)
+    items, _ = ctx.repo.fetch_all(user_id=ctx.user_id, filters=_filters(), page=1, page_size=10)
+
+    assert one is not None
+    for entity in [*applied, one, *[e for e in items if e.installment_group_id]]:
+        assert entity.purchase_amount == Decimal("300.00")
+        assert entity.purchase_date == date(2026, 12, 6)
+    [legacy_listed] = [e for e in items if e.installment_group_id is None]
+    assert (legacy_listed.purchase_amount, legacy_listed.purchase_date) == (None, None)
+
+
+def test_apply_returns_purchase_fields_on_inserted_installments(pg_session: Session) -> None:
+    ctx = _ctx(pg_session)
+    group = uuid4()
+    rows = tuple(
+        TransactionRow(
+            description="TV",
+            amount=amount,
+            type_of_transaction=TypeOfTransaction.EXPENSE,
+            status=TransactionStatus.NOT_PAID,
+            registration_date=add_months(date(2026, 12, 6), k - 1),
+            due_date=None,
+            category_id=ctx.category_id,
+            payment_method=PaymentMethod.CREDIT_CARD,
+            card_id=ctx.card_id,
+            invoice=InvoiceTarget(
+                card_id=ctx.card_id, cycle=installment_cycle(date(2026, 12, 6), 5, 10, k)
+            ),
+            installment_group_id=group,
+            installment_number=k,
+            installment_total=2,
+        )
+        for k, amount in ((1, Decimal("0.10")), (2, Decimal("0.20")))
+    )
+    applied = ctx.repo.apply(TransactionChanges(ctx.user_id, rows))
+    assert [e.purchase_amount for e in applied] == [Decimal("0.30")] * 2
+    assert [e.purchase_date for e in applied] == [date(2026, 12, 6)] * 2

@@ -29,6 +29,9 @@ class TransactionEntity:
     installment_group_id: UUID | None = None
     installment_number: int | None = None
     installment_total: int | None = None
+    # installments only: the whole purchase (sum of the group) and installment 1's date
+    purchase_amount: Decimal | None = None
+    purchase_date: date | None = None
 
 
 @dataclass(frozen=True)

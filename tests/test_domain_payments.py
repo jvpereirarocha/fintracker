@@ -135,3 +135,9 @@ def test_save_transaction_non_card_expense_without_due_date_still_raises():
         _save()
     with pytest.raises(ValueError, match="Due date is required"):
         _save(payment_method=PaymentMethod.PIX, account_id=1)
+
+
+@pytest.mark.parametrize("purchase,number", [(date(9999, 12, 31), 1), (date(9999, 6, 15), 12)])
+def test_installment_cycle_past_year_9999_raises(purchase: date, number: int) -> None:
+    with pytest.raises(InvalidPaymentException, match="fora do intervalo permitido"):
+        installment_cycle(purchase, 5, 10, number)

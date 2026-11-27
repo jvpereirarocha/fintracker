@@ -78,6 +78,12 @@ def build_rows(
     count = transaction.installments
     amounts = split_installments(transaction.amount, count) if count > 1 else [transaction.amount]
     group_id = uuid4() if count > 1 else None
+    # cycles first: they reject dates past year 9999, and each installment's registration date
+    # is never after its invoice's due date, so add_months below cannot overflow
+    cycles = [
+        installment_cycle(registration_date, card.closing_day, card.due_day, number)
+        for number in range(1, count + 1)
+    ]
     return tuple(
         TransactionRow(
             description=transaction.description,
@@ -89,13 +95,10 @@ def build_rows(
             category_id=category_id,
             payment_method=PaymentMethod.CREDIT_CARD,
             card_id=card.card_id,
-            invoice=InvoiceTarget(
-                card_id=card.card_id,
-                cycle=installment_cycle(registration_date, card.closing_day, card.due_day, number),
-            ),
+            invoice=InvoiceTarget(card_id=card.card_id, cycle=cycle),
             installment_group_id=group_id,
             installment_number=number if count > 1 else None,
             installment_total=count if count > 1 else None,
         )
-        for number, amount in enumerate(amounts, start=1)
+        for number, (amount, cycle) in enumerate(zip(amounts, cycles, strict=True), start=1)
     )

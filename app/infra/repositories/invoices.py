@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session as SQLAlchemySession
 
 from app.domain.abstractions.repositories import AbstractInvoiceRepository
 from app.domain.entities.invoices import InvoiceDetail, InvoiceEntity, InvoicePurchase
+from app.domain.exceptions.invoices import InvoiceAlreadyPaidException
 from app.domain.value_objects.transactions import TransactionStatus
 from app.infra.database.orm_invoice import Invoice
 from app.infra.database.orm_transaction import Transaction
@@ -82,12 +83,19 @@ class AdapterInvoiceRepo(AbstractInvoiceRepository):
         )
 
     def pay(self, invoice_id: int, paid_at: date) -> None:
+        """Only an unpaid invoice is paid: a concurrent second payment finds no row to update"""
+        result = self.session.execute(
+            update(Invoice)
+            .where(Invoice.invoice_id == invoice_id)
+            .where(Invoice.paid_at.is_(None))
+            .values(paid_at=paid_at)
+        )
+        if result.rowcount == 0:
+            self.session.rollback()
+            raise InvoiceAlreadyPaidException()
         self.session.execute(
             update(Transaction)
             .where(Transaction.invoice_id == invoice_id)
             .values(status=TransactionStatus.ALREADY_PAID.value)
-        )
-        self.session.execute(
-            update(Invoice).where(Invoice.invoice_id == invoice_id).values(paid_at=paid_at)
         )
         self.session.commit()

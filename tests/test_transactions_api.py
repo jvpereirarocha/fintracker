@@ -1,5 +1,6 @@
 from typing import Any
 
+import pytest
 from sqlalchemy.orm import Session
 
 from tests.conftest import (
@@ -153,3 +154,87 @@ def test_list_filters_by_card_and_payment_method(pg_session: Session) -> None:
     by_method = client.get("/api/v1/transactions/?paymentMethod=credit_card").json()
     assert len(by_method["transactions"]) == 2
     assert client.get("/api/v1/transactions/?paymentMethod=boleto").status_code == 422
+
+
+def _card_3x_on_06_12(client: Any, card_id: int) -> list[dict[str, Any]]:
+    body = _card_body(card_id, installments=3, registrationDate="06/12/2026")
+    created = client.post("/api/v1/transactions/", json=body).json()
+    assert isinstance(created, list)
+    return created
+
+
+def test_get_installment_returns_purchase_amount_and_date(pg_session: Session) -> None:
+    client, _, _, card_id = _setup(pg_session)
+    created = _card_3x_on_06_12(client, card_id)
+    assert all(t["purchaseAmount"] == "R$ 100,00" for t in created)
+
+    data = client.get(f"/api/v1/transactions/{created[1]['id']}").json()
+
+    assert data["installment"] == "2/3"
+    assert data["amount"] == "R$ 33,33"
+    assert data["purchaseAmount"] == "R$ 100,00"
+    assert data["purchaseDate"] == "06/12/2026"
+    listed = client.get("/api/v1/transactions/").json()["transactions"]
+    assert {t["purchaseAmount"] for t in listed} == {"R$ 100,00"}
+    assert {t["purchaseDate"] for t in listed} == {"06/12/2026"}
+
+
+def test_non_installment_rows_return_null_purchase_fields(pg_session: Session) -> None:
+    client, _, _, card_id = _setup(pg_session)
+    legacy = client.post("/api/v1/transactions/", json=_legacy()).json()
+    card_1x = client.post("/api/v1/transactions/", json=_card_body(card_id)).json()
+    for created in (legacy, card_1x):
+        assert created["purchaseAmount"] is None
+        assert created["purchaseDate"] is None
+        data = client.get(f"/api/v1/transactions/{created['id']}").json()
+        assert data["purchaseAmount"] is None
+        assert data["purchaseDate"] is None
+
+
+def test_put_installment_with_purchase_fields_regenerates_same_group(pg_session: Session) -> None:
+    client, _, _, card_id = _setup(pg_session)
+    created = _card_3x_on_06_12(client, card_id)
+    second = client.get(f"/api/v1/transactions/{created[1]['id']}").json()
+    body = _card_body(
+        card_id,
+        description="iFood editado",
+        amount=second["purchaseAmount"],
+        registrationDate=second["purchaseDate"],
+        installments=int(second["installment"].split("/")[1]),
+    )
+
+    resp = client.put(f"/api/v1/transactions/{second['id']}", json=body)
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 3
+    assert {t["description"] for t in data} == {"iFood editado"}
+    assert [t["amount"] for t in data] == ["R$ 33,34", "R$ 33,33", "R$ 33,33"]
+    assert [t["registrationDate"] for t in data] == [t["registrationDate"] for t in created]
+    assert [t["dueDate"] for t in data] == [t["dueDate"] for t in created]
+    assert {t["purchaseAmount"] for t in data} == {"R$ 100,00"}
+
+
+@pytest.mark.parametrize("date_text,installments", [("31/12/9999", 1), ("15/06/9999", 12)])
+def test_card_purchase_past_year_9999_returns_400(
+    pg_session: Session, date_text: str, installments: int
+) -> None:
+    client, _, _, card_id = _setup(pg_session)
+    body = _card_body(card_id, registrationDate=date_text, installments=installments)
+    resp = client.post("/api/v1/transactions/", json=body)
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "A data da compra está fora do intervalo permitido"
+
+
+@pytest.mark.parametrize("payment", [{}, {"paymentMethod": "pix"}])
+def test_expense_without_due_date_still_returns_400(
+    pg_session: Session, payment: dict[str, Any]
+) -> None:
+    client, _, account_id, _ = _setup(pg_session)
+    body = _legacy(**payment)
+    del body["dueDate"]
+    if payment:
+        body["accountId"] = account_id
+    resp = client.post("/api/v1/transactions/", json=body)
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "A data de vencimento deve ser informada para despesas"

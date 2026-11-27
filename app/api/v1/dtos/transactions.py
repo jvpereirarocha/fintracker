@@ -38,6 +38,8 @@ class TransactionResponse(BaseModel):
     account_id: int | None = Field(alias="accountId", default=None)
     card_id: int | None = Field(alias="cardId", default=None)
     invoice_id: int | None = Field(alias="invoiceId", default=None)
+    purchase_amount: Decimal | None = Field(alias="purchaseAmount", default=None)
+    purchase_date: date | None = Field(alias="purchaseDate", default=None)
     installment_number: int | None = Field(default=None, exclude=True)
     installment_total: int | None = Field(default=None, exclude=True)
 
@@ -58,6 +60,16 @@ class TransactionResponse(BaseModel):
     @field_serializer("value")
     def serialize_value(self, amount: Decimal) -> str:
         return format_decimal_to_brl_format(amount=amount)
+
+    @field_serializer("purchase_amount")
+    def serialize_purchase_amount(self, amount: Decimal | None) -> str | None:
+        return format_decimal_to_brl_format(amount=amount) if amount is not None else None
+
+    @field_serializer("purchase_date")
+    def serialize_purchase_date(self, date_reference: date | None) -> str | None:
+        if date_reference is None:
+            return None
+        return format_date_to_brazilian_date_text_format(date_reference=date_reference)
 
     @field_serializer("registration_date")
     def serialize_registration_date(self, date_reference: date) -> str:

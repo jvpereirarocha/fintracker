@@ -53,7 +53,11 @@ def add_months(reference: date, months: int) -> date:
 def installment_cycle(
     purchase_date: date, closing_day: int, due_day: int, number: int
 ) -> InvoiceCycle:
-    base = invoice_cycle_for(purchase_date, closing_day, due_day)
-    shifted = add_months(base.closing_date, number - 1)
-    closing = clamp_day(shifted.year, shifted.month, closing_day)
-    return invoice_cycle_for(closing, closing_day, due_day)
+    """Raises InvalidPaymentException when the cycle would fall after year 9999"""
+    try:
+        base = invoice_cycle_for(purchase_date, closing_day, due_day)
+        shifted = add_months(base.closing_date, number - 1)
+        closing = clamp_day(shifted.year, shifted.month, closing_day)
+        return invoice_cycle_for(closing, closing_day, due_day)
+    except ValueError as exc:
+        raise InvalidPaymentException("A data da compra está fora do intervalo permitido") from exc

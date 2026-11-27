@@ -1,8 +1,10 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
 from sqlalchemy.orm import Session
 
+from app.domain.exceptions.invoices import InvoiceAlreadyPaidException
 from app.infra.database.orm_invoice import Invoice
 from app.infra.database.orm_transaction import Transaction
 from app.infra.repositories.invoices import AdapterInvoiceRepo
@@ -118,3 +120,20 @@ def test_pay_sets_paid_at_and_marks_purchases_already_paid(pg_session: Session) 
     other = repo.fetch_one(invoice_id=other_invoice, card_id=card_id)
     assert other is not None
     assert other.invoice.paid_at is None
+
+
+def test_pay_twice_raises_and_keeps_first_paid_at(pg_session: Session) -> None:
+    user_id, _, card_id = seed_card(pg_session)
+    invoice_id = _add_invoice(pg_session, card_id, 2026, 11)
+    _add_purchase(pg_session, user_id, invoice_id, "Uber", "15.50", 20)
+    pg_session.commit()
+
+    repo = AdapterInvoiceRepo(session=pg_session)
+    repo.pay(invoice_id=invoice_id, paid_at=date(2026, 11, 9))
+    with pytest.raises(InvoiceAlreadyPaidException):
+        repo.pay(invoice_id=invoice_id, paid_at=date(2026, 11, 20))
+
+    pg_session.expire_all()
+    detail = repo.fetch_one(invoice_id=invoice_id, card_id=card_id)
+    assert detail is not None
+    assert detail.invoice.paid_at == date(2026, 11, 9)
