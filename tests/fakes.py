@@ -72,6 +72,8 @@ class FakeAccountRepo(AbstractAccountRepository):
         # optional: fills AccountEntity.cards from these cards on every read
         self.card_repo: FakeCardRepo | None = None
         self.accounts: dict[int, AccountEntity] = {}
+        # accounts that have transactions linked to them
+        self.transaction_account_ids: set[int] = set()
         self.next_id = 1
 
     def _bank(self, bank_id: int) -> BankEntity:
@@ -136,6 +138,9 @@ class FakeAccountRepo(AbstractAccountRepository):
     def delete(self, account_id: int, user_id: int) -> None:
         assert self.fetch_one(account_id=account_id, user_id=user_id) is not None
         del self.accounts[account_id]
+
+    def has_transactions(self, account_id: int) -> bool:
+        return account_id in self.transaction_account_ids
 
 
 class FakeCardRepo(AbstractCardRepository):

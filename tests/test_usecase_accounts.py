@@ -7,7 +7,11 @@ import pytest
 from app.domain.entities.accounts import PartialUpdateAccount, SaveAccount
 from app.domain.entities.banks import BankEntity
 from app.domain.entities.cards import SaveCard
-from app.domain.exceptions.accounts import AccountHasCardsException, AccountNotFoundException
+from app.domain.exceptions.accounts import (
+    AccountHasCardsException,
+    AccountHasTransactionsException,
+    AccountNotFoundException,
+)
 from app.domain.exceptions.banks import BankNotFoundException
 from app.domain.exceptions.users import UserNotFoundException
 from app.domain.value_objects.accounts import AccountType
@@ -225,4 +229,19 @@ def test_delete_account_with_cards_raises_bad_request(
 
     with pytest.raises(AccountHasCardsException):
         asyncio.run(use_case.execute(account_id=created.account_id, username="me"))
+    assert created.account_id in account_repo.accounts
+
+
+def test_delete_account_with_transactions_raises_bad_request(
+    account_repo: FakeAccountRepo, bank_repo: FakeBankRepo
+) -> None:
+    created = _create(account_repo, bank_repo)
+    account_repo.transaction_account_ids.add(created.account_id)
+    use_case = DeleteAccountUseCase(
+        user_repo=FakeUserRepo(user_id=1), account_repo=account_repo, card_repo=FakeCardRepo()
+    )
+
+    with pytest.raises(AccountHasTransactionsException) as error:
+        asyncio.run(use_case.execute(account_id=created.account_id, username="me"))
+    assert error.value.message == "A conta possui transações vinculadas e não pode ser excluída"
     assert created.account_id in account_repo.accounts
