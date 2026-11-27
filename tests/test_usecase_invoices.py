@@ -7,9 +7,10 @@ import pytest
 from app.domain.entities.cards import SaveCard
 from app.domain.entities.invoices import InvoiceDetail, InvoiceEntity, InvoicePurchase
 from app.domain.exceptions.cards import CardNotFoundException
-from app.domain.exceptions.invoices import InvoiceNotFoundException
+from app.domain.exceptions.invoices import InvoiceAlreadyPaidException, InvoiceNotFoundException
 from app.domain.value_objects.invoices import InvoiceStatus
 from app.usecases.invoices.list_invoices import GetOneInvoiceUseCase, ListInvoicesUseCase
+from app.usecases.invoices.pay_invoice import PayInvoiceUseCase
 from tests.fakes import FakeCardRepo, FakeInvoiceRepo, FakeUserRepo
 
 TODAY = date(2026, 12, 6)
@@ -126,3 +127,64 @@ def test_get_invoice_returns_purchases(
     assert view.invoice.invoice_id == 1
     assert view.status == InvoiceStatus.CLOSED
     assert view.purchases == [PURCHASE]
+
+
+def _pay_use_case(card_repo: FakeCardRepo, invoice_repo: FakeInvoiceRepo) -> PayInvoiceUseCase:
+    return PayInvoiceUseCase(
+        user_repo=FakeUserRepo(user_id=1),
+        card_repo=card_repo,
+        invoice_repo=invoice_repo,
+        today=lambda: TODAY,
+    )
+
+
+def test_pay_defaults_to_today(card_repo: FakeCardRepo, invoice_repo: FakeInvoiceRepo) -> None:
+    use_case = _pay_use_case(card_repo, invoice_repo)
+
+    view = asyncio.run(use_case.execute(card_id=1, invoice_id=1, username="me", paid_at=None))
+
+    assert view.invoice.paid_at == TODAY
+    assert view.status == InvoiceStatus.PAID
+    assert view.purchases == [PURCHASE]
+
+
+def test_pay_open_invoice_is_allowed(
+    card_repo: FakeCardRepo, invoice_repo: FakeInvoiceRepo
+) -> None:
+    use_case = _pay_use_case(card_repo, invoice_repo)
+
+    view = asyncio.run(
+        use_case.execute(card_id=1, invoice_id=2, username="me", paid_at=date(2026, 12, 1))
+    )
+
+    assert view.invoice.paid_at == date(2026, 12, 1)
+    assert view.status == InvoiceStatus.PAID
+
+
+def test_pay_twice_raises_bad_request(
+    card_repo: FakeCardRepo, invoice_repo: FakeInvoiceRepo
+) -> None:
+    use_case = _pay_use_case(card_repo, invoice_repo)
+
+    with pytest.raises(InvoiceAlreadyPaidException) as error:
+        asyncio.run(use_case.execute(card_id=1, invoice_id=3, username="me", paid_at=None))
+
+    assert error.value.message == "A fatura já está paga"
+
+
+def test_pay_other_users_card_raises_not_found(
+    card_repo: FakeCardRepo, invoice_repo: FakeInvoiceRepo
+) -> None:
+    use_case = _pay_use_case(card_repo, invoice_repo)
+
+    with pytest.raises(CardNotFoundException):
+        asyncio.run(use_case.execute(card_id=2, invoice_id=4, username="me", paid_at=None))
+
+
+def test_pay_invoice_of_other_card_raises_not_found(
+    card_repo: FakeCardRepo, invoice_repo: FakeInvoiceRepo
+) -> None:
+    use_case = _pay_use_case(card_repo, invoice_repo)
+
+    with pytest.raises(InvoiceNotFoundException):
+        asyncio.run(use_case.execute(card_id=1, invoice_id=4, username="me", paid_at=None))

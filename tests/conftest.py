@@ -1,10 +1,14 @@
 from collections.abc import Iterator
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import sqlalchemy
+from fastapi import Request
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -12,6 +16,7 @@ from app.infra.configs.settings import Settings
 from app.infra.database.orm_account import BankAccount
 from app.infra.database.orm_bank import Bank
 from app.infra.database.orm_card import CreditCard
+from app.infra.database.orm_category import Category
 from app.infra.database.orm_user import User
 
 
@@ -94,3 +99,43 @@ def seed_card(session: Session) -> tuple[int, int, int]:
     user_id = seed_user(session)
     account_id = seed_account(session, user_id)
     return user_id, account_id, seed_card_for(session, user_id, account_id)
+
+
+def seed_category(session: Session) -> int:
+    category = Category(  # type: ignore[call-arg]
+        name="Teste", description="Categoria de teste", updated_at=datetime.now()
+    )
+    session.add(category)
+    session.flush()
+    return category.category_id
+
+
+def username_of(session: Session, user_id: int) -> str:
+    return session.scalars(select(User.username).where(User.user_id == user_id)).one()
+
+
+def api_client(pg_session: Session, username: str) -> TestClient:
+    """TestClient on the real app, using `pg_session` and logged in as `username`.
+    The overrides it sets are cleared after each test by the autouse
+    `_clear_dependency_overrides` fixture"""
+    from app.api.dependencies.base import get_current_user, get_db
+    from app.main import app
+
+    def _db() -> Iterator[Session]:
+        yield pg_session
+
+    def _user(request: Request) -> SimpleNamespace:
+        request.state.user = SimpleNamespace(sub=username)
+        return request.state.user
+
+    app.dependency_overrides[get_db] = _db
+    app.dependency_overrides[get_current_user] = _user
+    return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _clear_dependency_overrides() -> Iterator[None]:
+    yield
+    from app.main import app
+
+    app.dependency_overrides.clear()

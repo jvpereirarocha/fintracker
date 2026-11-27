@@ -16,3 +16,5 @@ observability
 docs/superpowers/
 .mypy_cache/
 .ruff_cache/
+.venv
+uv.lock

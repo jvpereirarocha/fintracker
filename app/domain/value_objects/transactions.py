@@ -15,6 +15,12 @@ class TransactionStatus(StrEnum):
     ALREADY_PAID = "already_paid"
 
 
+class PaymentMethod(StrEnum):
+    CASH = "cash"
+    PIX = "pix"
+    CREDIT_CARD = "credit_card"
+
+
 EXPENSE_STATUS_OF_TRANSACTIONS = ["paying", "already_paid", "not_paid"]
 INCOME_STATUS_OF_TRANSACTIONS = ["received"]
 
@@ -39,3 +45,6 @@ class TransactionsFilter:
     type_of_transaction: TypeOfTransaction | None
     status_of_transaction: TransactionStatus | None
     order_by: TransactionsOrder = TransactionsOrder.REGISTRATION_DATE
+    account_id: int | None = None
+    card_id: int | None = None
+    payment_method: PaymentMethod | None = None

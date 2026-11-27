@@ -10,6 +10,7 @@ from app.api.dependencies.cards import (
     get_list_invoices_use_case,
     get_one_card_use_case,
     get_one_invoice_use_case,
+    get_pay_invoice_use_case,
     get_update_card_use_case,
 )
 from app.api.v1.dtos.cards import (
@@ -18,7 +19,7 @@ from app.api.v1.dtos.cards import (
     SaveCardRequestDTO,
     UpdateCardRequestDTO,
 )
-from app.api.v1.dtos.invoices import InvoiceDetailResponse, InvoiceResponse
+from app.api.v1.dtos.invoices import InvoiceDetailResponse, InvoiceResponse, PayInvoiceRequest
 from app.domain.entities.base import PagedResponse
 from app.domain.entities.cards import CardEntity, PartialUpdateCard, SaveCard
 from app.domain.value_objects.pagination import PaginationParams
@@ -27,6 +28,7 @@ from app.usecases.cards.delete_card import DeleteCardUseCase
 from app.usecases.cards.edit_card import UpdateCardUseCase
 from app.usecases.cards.list_cards import GetOneCardUseCase, ListCardsUseCase
 from app.usecases.invoices.list_invoices import GetOneInvoiceUseCase, ListInvoicesUseCase
+from app.usecases.invoices.pay_invoice import PayInvoiceUseCase
 
 cards_router = APIRouter(
     prefix="/cards",
@@ -131,5 +133,26 @@ async def fetch_one_invoice(
 ) -> InvoiceDetailResponse:
     view = await use_case.execute(
         card_id=card_id, invoice_id=invoice_id, username=request.state.user.sub
+    )
+    return InvoiceDetailResponse.from_detail(view)
+
+
+@cards_router.post(
+    path="/{card_id}/invoices/{invoice_id}/pay",
+    response_model=InvoiceDetailResponse,
+    status_code=HTTPStatus.OK,
+)
+async def pay_invoice(
+    request: Request,
+    card_id: int,
+    invoice_id: int,
+    payload: PayInvoiceRequest | None = None,
+    use_case: PayInvoiceUseCase = Depends(get_pay_invoice_use_case),
+) -> InvoiceDetailResponse:
+    view = await use_case.execute(
+        card_id=card_id,
+        invoice_id=invoice_id,
+        username=request.state.user.sub,
+        paid_at=payload.paid_at if payload else None,
     )
     return InvoiceDetailResponse.from_detail(view)

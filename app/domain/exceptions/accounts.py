@@ -11,3 +11,12 @@ class AccountHasCardsException(BaseDomainException):
         self, message: str = "A conta possui cartões vinculados e não pode ser excluída"
     ) -> None:
         super().__init__(message=message, name="AccountHasCards", type=ExceptionType.BAD_REQUEST)
+
+
+class AccountHasTransactionsException(BaseDomainException):
+    def __init__(
+        self, message: str = "A conta possui transações vinculadas e não pode ser excluída"
+    ) -> None:
+        super().__init__(
+            message=message, name="AccountHasTransactions", type=ExceptionType.BAD_REQUEST
+        )

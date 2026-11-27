@@ -16,6 +16,7 @@ from app.api.dependencies.cards import (
     get_list_invoices_use_case,
     get_one_card_use_case,
     get_one_invoice_use_case,
+    get_pay_invoice_use_case,
     get_update_card_use_case,
 )
 from app.domain.entities.accounts import SaveAccount
@@ -29,6 +30,7 @@ from app.usecases.cards.delete_card import DeleteCardUseCase
 from app.usecases.cards.edit_card import UpdateCardUseCase
 from app.usecases.cards.list_cards import GetOneCardUseCase, ListCardsUseCase
 from app.usecases.invoices.list_invoices import GetOneInvoiceUseCase, ListInvoicesUseCase
+from app.usecases.invoices.pay_invoice import PayInvoiceUseCase
 from tests.fakes import FakeAccountRepo, FakeBankRepo, FakeCardRepo, FakeInvoiceRepo, FakeUserRepo
 
 VALID: dict[str, Any] = {
@@ -105,6 +107,9 @@ def client(cards: FakeCardRepo) -> Iterator[TestClient]:
         user_repo=users, card_repo=cards, invoice_repo=invoices, today=today
     )
     overrides[get_one_invoice_use_case] = lambda: GetOneInvoiceUseCase(
+        user_repo=users, card_repo=cards, invoice_repo=invoices, today=today
+    )
+    overrides[get_pay_invoice_use_case] = lambda: PayInvoiceUseCase(
         user_repo=users, card_repo=cards, invoice_repo=invoices, today=today
     )
     yield TestClient(app)
@@ -275,3 +280,42 @@ def test_get_invoice_unknown_returns_404(client: TestClient, cards: FakeCardRepo
 def test_cards_require_auth() -> None:
     app.dependency_overrides.clear()
     assert TestClient(app).get("/api/v1/cards/").status_code == 401
+
+
+def test_pay_without_body_returns_200_paid(client: TestClient, cards: FakeCardRepo) -> None:
+    card_id = _seed_card(cards)
+
+    response = client.post(f"/api/v1/cards/{card_id}/invoices/7/pay")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "paid"
+    assert body["paidAt"] == "06/11/2026"
+    assert len(body["purchases"]) == 1
+
+
+def test_pay_with_paid_at(client: TestClient, cards: FakeCardRepo) -> None:
+    card_id = _seed_card(cards)
+
+    response = client.post(f"/api/v1/cards/{card_id}/invoices/7/pay", json={"paidAt": "08/11/2026"})
+
+    assert response.status_code == 200
+    assert response.json()["paidAt"] == "08/11/2026"
+
+
+def test_pay_with_bad_date_returns_400(client: TestClient, cards: FakeCardRepo) -> None:
+    card_id = _seed_card(cards)
+
+    response = client.post(f"/api/v1/cards/{card_id}/invoices/7/pay", json={"paidAt": "2026-11-08"})
+
+    assert response.status_code == 400
+
+
+def test_pay_twice_returns_400(client: TestClient, cards: FakeCardRepo) -> None:
+    card_id = _seed_card(cards)
+    client.post(f"/api/v1/cards/{card_id}/invoices/7/pay")
+
+    response = client.post(f"/api/v1/cards/{card_id}/invoices/7/pay")
+
+    assert response.status_code == 400
+    assert "A fatura já está paga" in response.text

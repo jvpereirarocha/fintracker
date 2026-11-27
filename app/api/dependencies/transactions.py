@@ -2,6 +2,8 @@ from fastapi import Depends
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.base import get_db
+from app.infra.repositories.accounts import AdapterAccountRepo
+from app.infra.repositories.cards import AdapterCardRepo
 from app.infra.repositories.categories import AdapterCategoryRepo
 from app.infra.repositories.transactions import AdapterTransactionRepo
 from app.infra.repositories.users import AdapterUserRepo
@@ -34,7 +36,11 @@ async def get_create_transaction_use_case(
     category_repo = AdapterCategoryRepo(session=db)
 
     return CreateTransactionUseCase(
-        user_repo=user_repo, transaction_repo=transaction_repo, category_repo=category_repo
+        user_repo=user_repo,
+        transaction_repo=transaction_repo,
+        category_repo=category_repo,
+        account_repo=AdapterAccountRepo(session=db),
+        card_repo=AdapterCardRepo(session=db),
     )
 
 
@@ -44,7 +50,11 @@ async def get_edit_transaction_use_case(db: Session = Depends(get_db)) -> Update
     category_repo = AdapterCategoryRepo(session=db)
 
     return UpdateTransactionUseCase(
-        user_repo=user_repo, transaction_repo=transaction_repo, category_repo=category_repo
+        user_repo=user_repo,
+        transaction_repo=transaction_repo,
+        category_repo=category_repo,
+        account_repo=AdapterAccountRepo(session=db),
+        card_repo=AdapterCardRepo(session=db),
     )
 
 

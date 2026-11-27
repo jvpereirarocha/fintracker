@@ -50,10 +50,10 @@ class GetOneTransactionUseCase(AbstractUseCase):
         if not user_id:
             raise UserNotFoundException(f"User {username} not found")
 
-        transaction = self.transaction_repo.exists(transaction_id=transaction_id)
+        transaction = self.transaction_repo.fetch_one(
+            transaction_id=transaction_id, user_id=user_id
+        )
         if not transaction:
             raise TransactionNotFoundException(f"Transaction with id {transaction_id} not found")
 
-        return self.transaction_repo.fetch_one(
-            transaction_id=transaction_id,
-        )
+        return transaction

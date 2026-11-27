@@ -1,4 +1,6 @@
-from sqlalchemy import Select, func, select
+from decimal import Decimal
+
+from sqlalchemy import Select, and_, case, exists, func, or_, select, union_all
 from sqlalchemy.orm import Session as SQLAlchemySession
 
 from app.domain.abstractions.repositories import AbstractAccountRepository
@@ -6,9 +8,17 @@ from app.domain.entities.accounts import AccountEntity, PartialUpdateAccount, Sa
 from app.domain.entities.banks import BankEntity
 from app.domain.entities.cards import CardSummary
 from app.domain.value_objects.accounts import AccountType
+from app.domain.value_objects.transactions import (
+    PaymentMethod,
+    TransactionStatus,
+    TypeOfTransaction,
+)
 from app.infra.database.orm_account import BankAccount
 from app.infra.database.orm_bank import Bank
 from app.infra.database.orm_card import CreditCard
+from app.infra.database.orm_invoice import Invoice
+from app.infra.database.orm_transaction import Transaction
+from app.infra.repositories.invoices import _to_cents
 
 
 class AdapterAccountRepo(AbstractAccountRepository):
@@ -43,9 +53,73 @@ class AdapterAccountRepo(AbstractAccountRepository):
             )
         return {account_id: tuple(cards) for account_id, cards in grouped.items()}
 
+    def _movements_by_account(self, account_ids: list[int]) -> dict[int, Decimal]:
+        """
+        One grouped query for the net movement of all the given accounts, counting only
+        movements dated on/after each account's initial_balance_date:
+        + received cash/pix income, - paid cash/pix expenses (by registration_date),
+        - card purchases of paid invoices (by invoice.paid_at, on the card's account)
+        """
+        if not account_ids:
+            return {}
+        cash_or_pix = (
+            select(
+                Transaction.account_id.label("account_id"),
+                case(
+                    (
+                        Transaction.type_of_transaction == TypeOfTransaction.INCOME.value,
+                        Transaction.amount,
+                    ),
+                    else_=-Transaction.amount,
+                ).label("signed_amount"),
+            )
+            .join(BankAccount, BankAccount.account_id == Transaction.account_id)
+            .where(
+                Transaction.account_id.in_(account_ids),
+                Transaction.payment_method.in_([PaymentMethod.CASH.value, PaymentMethod.PIX.value]),
+                Transaction.registration_date >= BankAccount.initial_balance_date,
+                or_(
+                    and_(
+                        Transaction.type_of_transaction == TypeOfTransaction.INCOME.value,
+                        Transaction.status == TransactionStatus.RECEIVED.value,
+                    ),
+                    and_(
+                        Transaction.type_of_transaction == TypeOfTransaction.EXPENSE.value,
+                        Transaction.status == TransactionStatus.ALREADY_PAID.value,
+                    ),
+                ),
+            )
+        )
+        paid_card_purchases = (
+            select(
+                CreditCard.account_id.label("account_id"),
+                (-Transaction.amount).label("signed_amount"),
+            )
+            .join(Invoice, Invoice.invoice_id == Transaction.invoice_id)
+            .join(CreditCard, CreditCard.card_id == Transaction.card_id)
+            .join(BankAccount, BankAccount.account_id == CreditCard.account_id)
+            .where(
+                CreditCard.account_id.in_(account_ids),
+                Transaction.type_of_transaction == TypeOfTransaction.EXPENSE.value,
+                Transaction.payment_method == PaymentMethod.CREDIT_CARD.value,
+                Transaction.status == TransactionStatus.ALREADY_PAID.value,
+                Invoice.paid_at >= BankAccount.initial_balance_date,
+            )
+        )
+        movements = union_all(cash_or_pix, paid_card_purchases).subquery()
+        query = select(movements.c.account_id, func.sum(movements.c.signed_amount)).group_by(
+            movements.c.account_id
+        )
+        return {
+            account_id: _to_cents(total) for account_id, total in self.session.execute(query).all()
+        }
+
     @staticmethod
     def _to_entity(
-        account: BankAccount, bank: Bank, cards: tuple[CardSummary, ...] = ()
+        account: BankAccount,
+        bank: Bank,
+        cards: tuple[CardSummary, ...] = (),
+        movements: Decimal = Decimal("0.00"),
     ) -> AccountEntity:
         return AccountEntity(
             account_id=account.account_id,
@@ -61,8 +135,7 @@ class AdapterAccountRepo(AbstractAccountRepository):
             nickname=account.nickname,
             initial_balance=account.initial_balance,
             initial_balance_date=account.initial_balance_date,
-            # stage 1: no transaction is linked to an account yet
-            current_balance=account.initial_balance,
+            current_balance=account.initial_balance + movements,
             cards=cards,
         )
 
@@ -96,7 +169,10 @@ class AdapterAccountRepo(AbstractAccountRepository):
             return None
         account, bank = row
         cards = self._cards_by_account([account.account_id]).get(account.account_id, ())
-        return self._to_entity(account=account, bank=bank, cards=cards)
+        movements = self._movements_by_account([account.account_id]).get(
+            account.account_id, Decimal("0.00")
+        )
+        return self._to_entity(account=account, bank=bank, cards=cards, movements=movements)
 
     def fetch_all(self, user_id: int, limit: int, offset: int) -> tuple[list[AccountEntity], int]:
         query = self._accounts_of(user_id)
@@ -104,9 +180,16 @@ class AdapterAccountRepo(AbstractAccountRepository):
         total_count = self.session.execute(count_query).scalar() or 0
         page_query = query.order_by(BankAccount.account_id.asc()).limit(limit).offset(offset)
         rows = self.session.execute(page_query).all()
-        cards = self._cards_by_account([account.account_id for account, _ in rows])
+        account_ids = [account.account_id for account, _ in rows]
+        cards = self._cards_by_account(account_ids)
+        movements = self._movements_by_account(account_ids)
         entities = [
-            self._to_entity(account=account, bank=bank, cards=cards.get(account.account_id, ()))
+            self._to_entity(
+                account=account,
+                bank=bank,
+                cards=cards.get(account.account_id, ()),
+                movements=movements.get(account.account_id, Decimal("0.00")),
+            )
             for account, bank in rows
         ]
         return entities, total_count
@@ -131,6 +214,10 @@ class AdapterAccountRepo(AbstractAccountRepository):
         updated = self.fetch_one(account_id=account_id, user_id=user_id)
         assert updated is not None
         return updated
+
+    def has_transactions(self, account_id: int) -> bool:
+        query = select(exists().where(Transaction.account_id == account_id))
+        return bool(self.session.execute(query).scalar())
 
     def delete(self, account_id: int, user_id: int) -> None:
         account = self._get_account_dao(account_id=account_id, user_id=user_id)
