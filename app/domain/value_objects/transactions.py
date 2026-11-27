@@ -45,3 +45,6 @@ class TransactionsFilter:
     type_of_transaction: TypeOfTransaction | None
     status_of_transaction: TransactionStatus | None
     order_by: TransactionsOrder = TransactionsOrder.REGISTRATION_DATE
+    account_id: int | None = None
+    card_id: int | None = None
+    payment_method: PaymentMethod | None = None

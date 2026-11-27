@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import date
 from typing import Any, Protocol
 
@@ -6,9 +7,11 @@ from app.domain.entities.banks import BankData, BankEntity
 from app.domain.entities.cards import CardEntity, PartialUpdateCard, SaveCard
 from app.domain.entities.categories import CategoryEntity, PartialUpdateCategory
 from app.domain.entities.invoices import InvoiceDetail, InvoiceEntity
+from app.domain.entities.transactions import TransactionChanges, TransactionEntity
 from app.domain.entities.users import UserEntity
 from app.domain.value_objects.auth import SavedUser, UserLogin
 from app.domain.value_objects.dashboard import CategoryAmount, DashboardValues, MonthlyTotals
+from app.domain.value_objects.transactions import TransactionsFilter
 
 
 class AbstractRepository(Protocol):
@@ -16,17 +19,28 @@ class AbstractRepository(Protocol):
 
 
 class AbstractTransactionRepository(AbstractRepository):
-    def fetch_all(self, *args, **kwargs) -> Any: ...
+    def fetch_all(
+        self,
+        user_id: int,
+        filters: TransactionsFilter,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[TransactionEntity], int]: ...
 
-    def fetch_one(self, *args, **kwargs) -> Any: ...
+    def fetch_one(self, transaction_id: int, user_id: int) -> TransactionEntity | None: ...
 
-    def save(self, *args, **kwargs) -> Any: ...
+    def fetch_group(self, transaction_id: int, user_id: int) -> list[TransactionEntity]:
+        """The row plus its installment siblings, by installment number; [] if not the user's"""
+        ...
 
-    def update(self, *args, **kwargs) -> Any: ...
+    def any_in_paid_invoice(self, transaction_ids: Sequence[int]) -> bool: ...
 
-    def delete(self, *args, **kwargs) -> Any: ...
-
-    def exists(self, transaction_id: int) -> bool: ...
+    def apply(self, changes: TransactionChanges) -> list[TransactionEntity]:
+        """
+        Writes the changes in one commit, allocating card rows to invoices. Returns the
+        updated row (if `update_id`) followed by the inserted ones, in `rows` order
+        """
+        ...
 
     def get_sum_of_transactions_by_interval(
         self,
