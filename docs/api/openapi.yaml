@@ -25,6 +25,7 @@ tags:
   - name: dashboards
   - name: banks
   - name: accounts
+  - name: cards
 
 security:
   - bearerAuth: []
@@ -678,10 +679,227 @@ paths:
       responses:
         "204":
           description: Removida, sem corpo
+        "400":
+          description: "`A conta possui cartões vinculados e não pode ser excluída`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/AccountNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  # ---------------------------------------------------------------- cards
+  /api/v1/cards/:
+    get:
+      tags: [cards]
+      summary: Lista cartões de crédito do usuário autenticado (paginado)
+      description: |
+        Com `accountId`, só os cartões daquela conta. Conta de outro usuário ou inexistente
+        simplesmente não tem cartões (lista vazia, não 404). `totalItems = 0` indica ao frontend
+        que deve mostrar o link "cadastrar cartão".
+      operationId: listCards
+      parameters:
+        - name: accountId
+          in: query
+          schema: { type: integer }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: itemsPerPage
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 20, default: 10 }
+      responses:
+        "200":
+          description: Página de cartões
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedCards"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/UserNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [cards]
+      summary: Cadastra cartão de crédito vinculado a uma conta do usuário
+      operationId: createCard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveCardRequest"
+      responses:
+        "201":
+          description: Cartão criado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardResponse"
+        "400":
+          $ref: "#/components/responses/CardBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Usuário ou conta (`Account with id <id> not found`) inexistente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/cards/{card_id}:
+    parameters:
+      - $ref: "#/components/parameters/CardId"
+    get:
+      tags: [cards]
+      summary: Busca um cartão
+      operationId: getCard
+      responses:
+        "200":
+          description: Cartão
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/CardNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [cards]
+      summary: Atualiza parcialmente cartão
+      description: |
+        Campo omitido mantém o valor atual. `null` em `lastFourDigits` ou `creditLimit` apaga o
+        valor; `null` nos demais campos é rejeitado com 422. Mudar `closingDay`/`dueDay` só afeta
+        faturas criadas depois.
+      operationId: updateCard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCardRequest"
+      responses:
+        "200":
+          description: Cartão atualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CardResponse"
+        "400":
+          $ref: "#/components/responses/CardBadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Usuário, cartão ou conta nova (`Account with id <id> not found`) inexistente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [cards]
+      summary: Remove cartão
+      operationId: deleteCard
+      responses:
+        "204":
+          description: Removido, sem corpo
+        "400":
+          description: "`O cartão possui faturas e não pode ser excluído`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/CardNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/cards/{card_id}/invoices:
+    parameters:
+      - $ref: "#/components/parameters/CardId"
+    get:
+      tags: [cards]
+      summary: Lista faturas do cartão (sem paginação)
+      description: |
+        Ordenadas da mais recente para a mais antiga (ano e mês de referência). O mês de
+        referência é o mês do **vencimento**. Status e total são calculados na leitura.
+        Faturas passam a existir quando compras no cartão forem registradas (próxima etapa);
+        até lá a lista vem vazia.
+      operationId: listInvoices
+      parameters:
+        - name: year
+          in: query
+          description: Ano de referência (ano do vencimento). Omitido → todas.
+          schema: { type: integer, minimum: 1, maximum: 9999 }
+      responses:
+        "200":
+          description: Faturas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/InvoiceResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/CardNotFound"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/cards/{card_id}/invoices/{invoice_id}:
+    parameters:
+      - $ref: "#/components/parameters/CardId"
+      - $ref: "#/components/parameters/InvoiceId"
+    get:
+      tags: [cards]
+      summary: Detalhe da fatura com as compras
+      operationId: getInvoice
+      responses:
+        "200":
+          description: Fatura
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceDetailResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: |
+            Usuário, cartão (`Card with id <id> not found`) ou fatura
+            (`Invoice with id <id> not found`, inclusive fatura de outro cartão) inexistente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
           $ref: "#/components/responses/ValidationError"
         "500":
@@ -710,6 +928,16 @@ components:
       schema: { type: integer }
     AccountId:
       name: account_id
+      in: path
+      required: true
+      schema: { type: integer }
+    CardId:
+      name: card_id
+      in: path
+      required: true
+      schema: { type: integer }
+    InvoiceId:
+      name: invoice_id
       in: path
       required: true
       schema: { type: integer }
@@ -958,7 +1186,16 @@ components:
     AccountResponse:
       type: object
       required:
-        [accountId, bank, accountType, nickname, initialBalance, initialBalanceDate, currentBalance]
+        [
+          accountId,
+          bank,
+          accountType,
+          nickname,
+          initialBalance,
+          initialBalanceDate,
+          currentBalance,
+          cards,
+        ]
       properties:
         accountId: { type: integer, example: 1 }
         bank:
@@ -976,6 +1213,11 @@ components:
           description: |
             Saldo atual. Por enquanto igual a `initialBalance`; passa a considerar transações
             (pix/dinheiro) e faturas pagas quando os meios de pagamento forem implementados.
+        cards:
+          type: array
+          description: Cartões vinculados à conta, por `cardId` crescente.
+          items:
+            $ref: "#/components/schemas/CardSummary"
     PaginatedAccounts:
       allOf:
         - $ref: "#/components/schemas/PaginationMeta"
@@ -986,6 +1228,150 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/AccountResponse"
+
+    # ---------- cards
+    CardSummary:
+      type: object
+      required: [cardId, name, lastFourDigits]
+      properties:
+        cardId: { type: integer, example: 1 }
+        name: { type: string, example: Nubank }
+        lastFourDigits: { type: [string, "null"], example: "1234" }
+    SaveCardRequest:
+      type: object
+      required: [accountId, name, closingDay, dueDay]
+      properties:
+        accountId:
+          type: integer
+          description: Conta do usuário que paga as faturas.
+          example: 1
+        name: { type: string, minLength: 1, maxLength: 60, example: Nubank }
+        lastFourDigits:
+          type: [string, "null"]
+          pattern: '^\d{4}$'
+          description: Só os 4 últimos dígitos; o número completo nunca é guardado.
+          example: "1234"
+        closingDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: |
+            Dia de fechamento. Acima do último dia do mês vira o último dia (31 em fevereiro →
+            28/29). Compra até o fechamento (inclusive) entra na fatura do ciclo; depois, na seguinte.
+          example: 5
+        dueDay:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: |
+            Dia de vencimento. Se `dueDay > closingDay`, vence no mesmo mês do fechamento;
+            senão, no mês seguinte. Também é ajustado ao último dia do mês.
+          example: 10
+        creditLimit:
+          description: Limite (> 0). Opcional.
+          oneOf:
+            - $ref: "#/components/schemas/BrlAmount"
+            - type: "null"
+    UpdateCardRequest:
+      type: object
+      description: |
+        Todos opcionais. Omitido = mantém. `null` só é aceito em `lastFourDigits` e `creditLimit`
+        (apaga o valor); nos demais retorna 422 (`cannot be null: <campos>`).
+      properties:
+        accountId: { type: integer }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        lastFourDigits: { type: [string, "null"], pattern: '^\d{4}$' }
+        closingDay: { type: integer, minimum: 1, maximum: 31 }
+        dueDay: { type: integer, minimum: 1, maximum: 31 }
+        creditLimit:
+          oneOf:
+            - $ref: "#/components/schemas/BrlAmount"
+            - type: "null"
+    CardResponse:
+      type: object
+      required: [cardId, accountId, name, lastFourDigits, closingDay, dueDay, creditLimit]
+      properties:
+        cardId: { type: integer, example: 1 }
+        accountId: { type: integer, example: 1 }
+        name: { type: string, example: Nubank }
+        lastFourDigits: { type: [string, "null"], example: "1234" }
+        closingDay: { type: integer, example: 5 }
+        dueDay: { type: integer, example: 10 }
+        creditLimit:
+          oneOf:
+            - $ref: "#/components/schemas/BrlAmount"
+            - type: "null"
+    PaginatedCards:
+      allOf:
+        - $ref: "#/components/schemas/PaginationMeta"
+        - type: object
+          required: [cards]
+          properties:
+            cards:
+              type: array
+              items:
+                $ref: "#/components/schemas/CardResponse"
+
+    # ---------- invoices
+    InvoiceStatus:
+      type: string
+      enum: [open, closed, paid]
+      description: |
+        Calculado na leitura: `paid` se `paidAt` preenchido; senão `closed` se hoje é depois de
+        `closingDate`; senão `open` (o próprio dia do fechamento ainda é `open`).
+    InvoiceResponse:
+      type: object
+      required:
+        [
+          invoiceId,
+          cardId,
+          referenceMonth,
+          referenceYear,
+          closingDate,
+          dueDate,
+          paidAt,
+          status,
+          total,
+        ]
+      properties:
+        invoiceId: { type: integer, example: 7 }
+        cardId: { type: integer, example: 1 }
+        referenceMonth:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Mês do vencimento. Ex. fecha 05/11, vence 10/11 → 11.
+          example: 11
+        referenceYear: { type: integer, example: 2026 }
+        closingDate: { $ref: "#/components/schemas/BrDate" }
+        dueDate: { $ref: "#/components/schemas/BrDate" }
+        paidAt:
+          oneOf:
+            - $ref: "#/components/schemas/BrDate"
+            - type: "null"
+        status: { $ref: "#/components/schemas/InvoiceStatus" }
+        total:
+          allOf:
+            - $ref: "#/components/schemas/BrlAmount"
+          description: Soma das compras da fatura, calculada na leitura. Sem compras → `R$ 0,00`.
+    InvoiceDetailResponse:
+      allOf:
+        - $ref: "#/components/schemas/InvoiceResponse"
+        - type: object
+          required: [purchases]
+          properties:
+            purchases:
+              type: array
+              description: Compras por data de lançamento crescente.
+              items:
+                type: object
+                required: [transactionId, description, amount, registrationDate, categoryId]
+                properties:
+                  transactionId: { type: integer, example: 9 }
+                  description: { type: string, example: Mercado }
+                  amount: { $ref: "#/components/schemas/BrlAmount" }
+                  registrationDate: { $ref: "#/components/schemas/BrDate" }
+                  categoryId: { type: [integer, "null"], example: 3 }
 
     # ---------- dashboards
     DashboardResponse:
@@ -1059,6 +1445,26 @@ components:
       description: |
         Usuário do token não existe mais, ou `Account with id <id> not found` (conta inexistente
         ou de outro usuário — nunca 403).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    CardNotFound:
+      description: |
+        Usuário do token não existe mais, ou `Card with id <id> not found` (cartão inexistente
+        ou de outro usuário — nunca 403).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    CardBadRequest:
+      description: |
+        Limite inválido:
+        - `Formato incorreto para o valor. Deve ter o formato R$ 1.000,00` (inclui valor negativo)
+        - `O limite deve ser maior que zero`
+        - `Valor muito alto. O máximo é R$ 999.999.999.999,99`
+
+        Limite enviado como número retorna 422.
       content:
         application/json:
           schema:

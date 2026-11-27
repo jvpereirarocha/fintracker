@@ -1,11 +1,15 @@
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+
+from sqlalchemy.orm import Session
 
 from app.domain.entities.accounts import PartialUpdateAccount
+from app.domain.entities.cards import CardSummary
 from app.domain.value_objects.accounts import AccountType
 from app.infra.repositories.accounts import AdapterAccountRepo
+from tests.conftest import seed_account, seed_card, seed_card_for, seed_user
 
 
 def _executed_sql(session: MagicMock, call: int = -1) -> str:
@@ -109,3 +113,35 @@ def test_update_with_clear_nickname_sets_it_to_none() -> None:
     )
 
     assert account.nickname is None
+
+
+def test_fetch_all_loads_cards_with_one_query(pg_session: Session) -> None:
+    user_id = seed_user(pg_session)
+    first = seed_account(pg_session, user_id)
+    second = seed_account(pg_session, user_id)
+    without_cards = seed_account(pg_session, user_id)
+    a = seed_card_for(pg_session, user_id, first, name="A")
+    b = seed_card_for(pg_session, user_id, first, name="B")
+    c = seed_card_for(pg_session, user_id, second, name="C")
+    repo = AdapterAccountRepo(session=pg_session)
+
+    with patch.object(pg_session, "execute", wraps=pg_session.execute) as spy:
+        accounts, total = repo.fetch_all(user_id=user_id, limit=10, offset=0)
+
+    assert spy.call_count == 3  # count + page + cards of the page
+    assert total == 3
+    by_id = {account.account_id: account for account in accounts}
+    assert [card.card_id for card in by_id[first].cards] == [a, b]
+    assert by_id[second].cards == (CardSummary(card_id=c, name="C", last_four_digits="1234"),)
+    assert by_id[without_cards].cards == ()
+
+
+def test_fetch_one_loads_cards(pg_session: Session) -> None:
+    user_id, account_id, card_id = seed_card(pg_session)
+
+    account = AdapterAccountRepo(session=pg_session).fetch_one(
+        account_id=account_id, user_id=user_id
+    )
+
+    assert account is not None
+    assert [card.card_id for card in account.cards] == [card_id]

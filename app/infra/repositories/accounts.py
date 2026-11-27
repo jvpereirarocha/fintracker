@@ -4,9 +4,11 @@ from sqlalchemy.orm import Session as SQLAlchemySession
 from app.domain.abstractions.repositories import AbstractAccountRepository
 from app.domain.entities.accounts import AccountEntity, PartialUpdateAccount, SaveAccount
 from app.domain.entities.banks import BankEntity
+from app.domain.entities.cards import CardSummary
 from app.domain.value_objects.accounts import AccountType
 from app.infra.database.orm_account import BankAccount
 from app.infra.database.orm_bank import Bank
+from app.infra.database.orm_card import CreditCard
 
 
 class AdapterAccountRepo(AbstractAccountRepository):
@@ -23,8 +25,28 @@ class AdapterAccountRepo(AbstractAccountRepository):
             .where(BankAccount.user_id == user_id)
         )
 
+    def _cards_by_account(self, account_ids: list[int]) -> dict[int, tuple[CardSummary, ...]]:
+        """One query for the cards of all the given accounts"""
+        if not account_ids:
+            return {}
+        query = (
+            select(CreditCard)
+            .where(CreditCard.account_id.in_(account_ids))
+            .order_by(CreditCard.card_id.asc())
+        )
+        grouped: dict[int, list[CardSummary]] = {}
+        for card in self.session.execute(query).scalars().all():
+            grouped.setdefault(card.account_id, []).append(
+                CardSummary(
+                    card_id=card.card_id, name=card.name, last_four_digits=card.last_four_digits
+                )
+            )
+        return {account_id: tuple(cards) for account_id, cards in grouped.items()}
+
     @staticmethod
-    def _to_entity(account: BankAccount, bank: Bank) -> AccountEntity:
+    def _to_entity(
+        account: BankAccount, bank: Bank, cards: tuple[CardSummary, ...] = ()
+    ) -> AccountEntity:
         return AccountEntity(
             account_id=account.account_id,
             user_id=account.user_id,
@@ -41,6 +63,7 @@ class AdapterAccountRepo(AbstractAccountRepository):
             initial_balance_date=account.initial_balance_date,
             # stage 1: no transaction is linked to an account yet
             current_balance=account.initial_balance,
+            cards=cards,
         )
 
     def _get_account_dao(self, account_id: int, user_id: int) -> BankAccount:
@@ -72,7 +95,8 @@ class AdapterAccountRepo(AbstractAccountRepository):
         if not row:
             return None
         account, bank = row
-        return self._to_entity(account=account, bank=bank)
+        cards = self._cards_by_account([account.account_id]).get(account.account_id, ())
+        return self._to_entity(account=account, bank=bank, cards=cards)
 
     def fetch_all(self, user_id: int, limit: int, offset: int) -> tuple[list[AccountEntity], int]:
         query = self._accounts_of(user_id)
@@ -80,7 +104,12 @@ class AdapterAccountRepo(AbstractAccountRepository):
         total_count = self.session.execute(count_query).scalar() or 0
         page_query = query.order_by(BankAccount.account_id.asc()).limit(limit).offset(offset)
         rows = self.session.execute(page_query).all()
-        return [self._to_entity(account=account, bank=bank) for account, bank in rows], total_count
+        cards = self._cards_by_account([account.account_id for account, _ in rows])
+        entities = [
+            self._to_entity(account=account, bank=bank, cards=cards.get(account.account_id, ()))
+            for account, bank in rows
+        ]
+        return entities, total_count
 
     def update(
         self, account_id: int, user_id: int, edit_account: PartialUpdateAccount

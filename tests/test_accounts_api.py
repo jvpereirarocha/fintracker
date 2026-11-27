@@ -15,12 +15,13 @@ from app.api.dependencies.accounts import (
 )
 from app.api.dependencies.base import get_current_user
 from app.domain.entities.banks import BankEntity
+from app.domain.entities.cards import SaveCard
 from app.main import app
 from app.usecases.accounts.create_account import CreateAccountUseCase
 from app.usecases.accounts.delete_account import DeleteAccountUseCase
 from app.usecases.accounts.edit_account import UpdateAccountUseCase
 from app.usecases.accounts.list_accounts import GetOneAccountUseCase, ListAccountsUseCase
-from tests.fakes import FakeAccountRepo, FakeBankRepo, FakeUserRepo
+from tests.fakes import FakeAccountRepo, FakeBankRepo, FakeCardRepo, FakeUserRepo
 
 VALID: dict[str, Any] = {
     "bankId": 1,
@@ -37,12 +38,18 @@ def _logged_in_as_me(request: Request) -> SimpleNamespace:
 
 
 @pytest.fixture
-def client() -> Iterator[TestClient]:
+def card_repo() -> FakeCardRepo:
+    return FakeCardRepo()
+
+
+@pytest.fixture
+def client(card_repo: FakeCardRepo) -> Iterator[TestClient]:
     users = FakeUserRepo(user_id=1)
     banks = FakeBankRepo(
         banks=[BankEntity(bank_id=1, code=341, ispb="60701190", name="ITAÚ", full_name="Itaú")]
     )
     accounts = FakeAccountRepo(bank_repo=banks)
+    accounts.card_repo = card_repo
     overrides = app.dependency_overrides
     overrides[get_current_user] = _logged_in_as_me
     overrides[get_create_account_use_case] = lambda: CreateAccountUseCase(
@@ -58,7 +65,7 @@ def client() -> Iterator[TestClient]:
         user_repo=users, account_repo=accounts, bank_repo=banks
     )
     overrides[get_delete_account_use_case] = lambda: DeleteAccountUseCase(
-        user_repo=users, account_repo=accounts
+        user_repo=users, account_repo=accounts, card_repo=card_repo
     )
     yield TestClient(app)
     app.dependency_overrides.clear()
@@ -76,6 +83,7 @@ def test_create_account_returns_201_with_brl_values(client: TestClient) -> None:
         "initialBalance": "R$ -1.150,50",
         "initialBalanceDate": "01/11/2026",
         "currentBalance": "R$ -1.150,50",
+        "cards": [],
     }
 
 
@@ -212,3 +220,22 @@ def test_patch_account_with_null_required_field_returns_422(client: TestClient, 
     client.post("/api/v1/accounts/", json=VALID)
 
     assert client.patch("/api/v1/accounts/1", json={field: None}).status_code == 422
+
+
+def test_account_response_lists_cards(client: TestClient, card_repo: FakeCardRepo) -> None:
+    client.post("/api/v1/accounts/", json=VALID)
+    card_repo.save(
+        new_card=SaveCard(
+            account_id=1,
+            name="Visa",
+            last_four_digits="4321",
+            closing_day=5,
+            due_day=10,
+            credit_limit=None,
+        ),
+        user_id=1,
+    )
+
+    expected = [{"cardId": 1, "name": "Visa", "lastFourDigits": "4321"}]
+    assert client.get("/api/v1/accounts/1").json()["cards"] == expected
+    assert client.get("/api/v1/accounts/").json()["accounts"][0]["cards"] == expected

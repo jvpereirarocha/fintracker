@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies.base import get_db
 from app.infra.repositories.accounts import AdapterAccountRepo
 from app.infra.repositories.banks import AdapterBankRepo
+from app.infra.repositories.cards import AdapterCardRepo
 from app.infra.repositories.users import AdapterUserRepo
 from app.usecases.accounts.create_account import CreateAccountUseCase
 from app.usecases.accounts.delete_account import DeleteAccountUseCase
@@ -41,5 +42,7 @@ async def get_update_account_use_case(db: Session = Depends(get_db)) -> UpdateAc
 
 async def get_delete_account_use_case(db: Session = Depends(get_db)) -> DeleteAccountUseCase:
     return DeleteAccountUseCase(
-        user_repo=AdapterUserRepo(session=db), account_repo=AdapterAccountRepo(session=db)
+        user_repo=AdapterUserRepo(session=db),
+        account_repo=AdapterAccountRepo(session=db),
+        card_repo=AdapterCardRepo(session=db),
     )

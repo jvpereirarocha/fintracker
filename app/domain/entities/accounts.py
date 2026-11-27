@@ -3,6 +3,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.domain.entities.banks import BankEntity
+from app.domain.entities.cards import CardSummary
 from app.domain.value_objects.accounts import AccountType
 
 
@@ -37,3 +38,4 @@ class AccountEntity:
     initial_balance: Decimal
     initial_balance_date: date
     current_balance: Decimal
+    cards: tuple[CardSummary, ...] = ()
