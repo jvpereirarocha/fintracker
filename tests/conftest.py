@@ -1,10 +1,14 @@
 from collections.abc import Iterator
 from datetime import date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 import sqlalchemy
+from fastapi import Request
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -104,3 +108,33 @@ def seed_category(session: Session) -> int:
     session.add(category)
     session.flush()
     return category.category_id
+
+
+def username_of(session: Session, user_id: int) -> str:
+    return session.scalars(select(User.username).where(User.user_id == user_id)).one()
+
+
+def api_client(pg_session: Session, username: str) -> TestClient:
+    """TestClient on the real app, using `pg_session` and logged in as `username`.
+    Clears `app.dependency_overrides` itself: call `reset_api_client` (or use a fixture)"""
+    from app.api.dependencies.base import get_current_user, get_db
+    from app.main import app
+
+    def _db() -> Iterator[Session]:
+        yield pg_session
+
+    def _user(request: Request) -> SimpleNamespace:
+        request.state.user = SimpleNamespace(sub=username)
+        return request.state.user
+
+    app.dependency_overrides[get_db] = _db
+    app.dependency_overrides[get_current_user] = _user
+    return TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _clear_dependency_overrides() -> Iterator[None]:
+    yield
+    from app.main import app
+
+    app.dependency_overrides.clear()

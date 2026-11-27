@@ -16,8 +16,12 @@ from app.api.v1.dtos.transactions import (
     SaveTransactionRequestDTO,
     TransactionResponse,
 )
-from app.domain.entities.transactions import SaveTransaction
-from app.domain.value_objects.transactions import TransactionsFilter, TransactionsOrder
+from app.domain.entities.transactions import SaveTransaction, TransactionEntity
+from app.domain.value_objects.transactions import (
+    PaymentMethod,
+    TransactionsFilter,
+    TransactionsOrder,
+)
 from app.usecases.transactions.create_transaction import CreateTransactionUseCase
 from app.usecases.transactions.delete_transaction import DeleteTransactionUseCase
 from app.usecases.transactions.edit_transaction import UpdateTransactionUseCase
@@ -30,6 +34,16 @@ transactions_router = APIRouter(
     prefix="/transactions",
     dependencies=[Depends(get_current_user)],
 )
+
+
+def _single_or_list(
+    result: list[TransactionEntity], installments: int
+) -> TransactionResponse | list[TransactionResponse]:
+    """A list when the purchase has several rows (installments), the lone object otherwise"""
+    responses = [TransactionResponse.model_validate(entity) for entity in result]
+    if len(responses) > 1 or installments > 1:
+        return responses
+    return responses[0]
 
 
 @transactions_router.get(
@@ -48,6 +62,9 @@ async def get_all_transactions(
     order_by: Annotated[TransactionsOrder, Query(alias="orderBy")] = (
         TransactionsOrder.REGISTRATION_DATE
     ),
+    account_id: Annotated[int | None, Query(alias="accountId")] = None,
+    card_id: Annotated[int | None, Query(alias="cardId")] = None,
+    payment_method: Annotated[PaymentMethod | None, Query(alias="paymentMethod")] = None,
     items_per_page: Annotated[int, Query(alias="itemsPerPage")] = 10,
     page: Annotated[int, Query(alias="page")] = 1,
     use_case: ListTransactionsUseCase = Depends(get_list_transactions_use_case),
@@ -63,6 +80,9 @@ async def get_all_transactions(
         type_of_transaction=type_of_transaction,  # type: ignore
         status_of_transaction=status_of_transaction,  # type: ignore
         order_by=order_by,
+        account_id=account_id,
+        card_id=card_id,
+        payment_method=payment_method,
     )
 
     return await use_case.execute(
@@ -92,7 +112,7 @@ async def fetch_one_transaction(
 
 @transactions_router.post(
     path="/",
-    response_model=TransactionResponse,
+    response_model=TransactionResponse | list[TransactionResponse],
     status_code=HTTPStatus.CREATED,
 )
 async def create_transaction(
@@ -109,19 +129,22 @@ async def create_transaction(
         due_date=payload.due_date,
         category=payload.category,
         transaction_status=payload.transaction_status,
+        payment_method=PaymentMethod(payload.payment_method) if payload.payment_method else None,
+        account_id=payload.account_id,
+        card_id=payload.card_id,
+        installments=payload.installments,
     )
 
-    # temporary: the response returns a single object until it supports installment lists
     result = await use_case.execute(
         new_transaction=new_transaction,
         username=current_user.sub,
     )
-    return result[0]
+    return _single_or_list(result, payload.installments)
 
 
 @transactions_router.put(
     path="/{transaction_id}",
-    response_model=TransactionResponse,
+    response_model=TransactionResponse | list[TransactionResponse],
     status_code=HTTPStatus.OK,
 )
 async def update_transaction(
@@ -139,15 +162,18 @@ async def update_transaction(
         due_date=payload.due_date,
         category=payload.category,
         transaction_status=payload.transaction_status,
+        payment_method=PaymentMethod(payload.payment_method) if payload.payment_method else None,
+        account_id=payload.account_id,
+        card_id=payload.card_id,
+        installments=payload.installments,
     )
 
-    # temporary: the response returns a single object until it supports installment lists
     result = await use_case.execute(
         transaction_id=transaction_id,
         edit_transaction=edit_transaction,
         username=current_user.sub,
     )
-    return result[0]
+    return _single_or_list(result, payload.installments)
 
 
 @transactions_router.delete(

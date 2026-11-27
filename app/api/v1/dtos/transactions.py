@@ -1,11 +1,13 @@
 from datetime import date, datetime
 from decimal import Decimal
+from enum import Enum
 from typing import Literal
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_serializer,
     field_validator,
     model_validator,
@@ -20,7 +22,7 @@ from app.domain.business_logic.conversor import (
     validate_if_due_date_was_provided_for_expense,
     validate_transaction_status_by_type_of_transaction,
 )
-from app.domain.value_objects.transactions import STATUS_OF_TRANSACTION
+from app.domain.value_objects.transactions import STATUS_OF_TRANSACTION, PaymentMethod
 
 
 class TransactionResponse(BaseModel):
@@ -32,8 +34,26 @@ class TransactionResponse(BaseModel):
     registration_date: date = Field(alias="registrationDate")
     due_date: date | None = Field(alias="dueDate", default=None)
     category_id: int | None = Field(alias="categoryId", default=None)
+    payment_method: PaymentMethod | None = Field(alias="paymentMethod", default=None)
+    account_id: int | None = Field(alias="accountId", default=None)
+    card_id: int | None = Field(alias="cardId", default=None)
+    invoice_id: int | None = Field(alias="invoiceId", default=None)
+    installment_number: int | None = Field(default=None, exclude=True)
+    installment_total: int | None = Field(default=None, exclude=True)
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def installment(self) -> str | None:
+        if self.installment_number is None or self.installment_total is None:
+            return None
+        return f"{self.installment_number}/{self.installment_total}"
+
+    @field_validator("type_of_transaction", "transaction_status", mode="before")
+    @classmethod
+    def unwrap_enum(cls, value: object) -> object:
+        return value.value if isinstance(value, Enum) else value
 
     @field_serializer("value")
     def serialize_value(self, amount: Decimal) -> str:
@@ -63,6 +83,12 @@ class SaveTransactionRequestDTO(BaseModel):
     due_date: datetime | None = Field(alias="dueDate", default=None)
     category: str = Field(alias="category")
     transaction_status: STATUS_OF_TRANSACTION = Field(alias="status")
+    payment_method: Literal["cash", "pix", "credit_card"] | None = Field(
+        alias="paymentMethod", default=None
+    )
+    account_id: int | None = Field(alias="accountId", default=None)
+    card_id: int | None = Field(alias="cardId", default=None)
+    installments: int = Field(default=1, ge=1, le=96)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -86,9 +112,10 @@ class SaveTransactionRequestDTO(BaseModel):
         validate_transaction_status_by_type_of_transaction(
             type_of_transaction=self.type_of_transaction, transaction_status=self.transaction_status
         )
-        validate_if_due_date_was_provided_for_expense(
-            type_of_transaction=self.type_of_transaction,
-            due_date=self.due_date,
-        )
+        if self.payment_method != "credit_card":
+            validate_if_due_date_was_provided_for_expense(
+                type_of_transaction=self.type_of_transaction,
+                due_date=self.due_date,
+            )
 
         return self
