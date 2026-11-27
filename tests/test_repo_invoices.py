@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
@@ -25,7 +26,13 @@ def _add_invoice(session: Session, card_id: int, year: int, month: int) -> int:
 
 
 def _add_purchase(
-    session: Session, user_id: int, invoice_id: int, description: str, amount: str, day: int
+    session: Session,
+    user_id: int,
+    invoice_id: int,
+    description: str,
+    amount: str,
+    day: int,
+    payment_method: str | None = None,
 ) -> int:
     transaction = Transaction(  # type: ignore[call-arg]
         description=description,
@@ -37,6 +44,7 @@ def _add_purchase(
         category_id=None,
         status="not_paid",
         invoice_id=invoice_id,
+        payment_method=payment_method,
     )
     session.add(transaction)
     session.flush()
@@ -137,3 +145,38 @@ def test_pay_twice_raises_and_keeps_first_paid_at(pg_session: Session) -> None:
     detail = repo.fetch_one(invoice_id=invoice_id, card_id=card_id)
     assert detail is not None
     assert detail.invoice.paid_at == date(2026, 11, 9)
+
+
+def test_fetch_one_purchases_carry_installment_and_purchase_amount(pg_session: Session) -> None:
+    user_id, _, card_id = seed_card(pg_session)
+    november = _add_invoice(pg_session, card_id, 2026, 11)
+    december = _add_invoice(pg_session, card_id, 2026, 12)
+    group_id = uuid4()
+    for number, (invoice_id, amount) in enumerate(
+        [(november, "33.34"), (december, "33.33")], start=1
+    ):
+        purchase_id = _add_purchase(
+            pg_session, user_id, invoice_id, "Notebook", amount, 6, "credit_card"
+        )
+        row = pg_session.get(Transaction, purchase_id)
+        assert row is not None
+        row.installment_group_id = group_id
+        row.installment_number = number
+        row.installment_total = 3
+    third = _add_purchase(pg_session, user_id, december, "Notebook", "33.33", 7, "credit_card")
+    row = pg_session.get(Transaction, third)
+    assert row is not None
+    row.installment_group_id, row.installment_number, row.installment_total = group_id, 3, 3
+    single = _add_purchase(pg_session, user_id, december, "Mercado", "50.00", 8)
+    pg_session.flush()
+
+    detail = AdapterInvoiceRepo(session=pg_session).fetch_one(invoice_id=december, card_id=card_id)
+
+    assert detail is not None
+    by_id = {p.transaction_id: p for p in detail.purchases}
+    installment = detail.purchases[0]
+    assert (installment.installment_number, installment.installment_total) == (2, 3)
+    assert installment.purchase_amount == Decimal("100.00")
+    assert by_id[single].installment_number is None
+    assert by_id[single].installment_total is None
+    assert by_id[single].purchase_amount is None

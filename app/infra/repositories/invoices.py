@@ -1,5 +1,6 @@
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
 
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session as SQLAlchemySession
@@ -68,6 +69,10 @@ class AdapterInvoiceRepo(AbstractInvoiceRepository):
             .where(Transaction.invoice_id == invoice_id)
             .order_by(Transaction.registration_date.asc(), Transaction.transaction_id.asc())
         )
+        transactions = self.session.execute(purchases_query).scalars().all()
+        purchase_amounts = self._purchase_amounts(
+            {t.installment_group_id for t in transactions if t.installment_group_id}
+        )
         purchases = [
             InvoicePurchase(
                 transaction_id=transaction.transaction_id,
@@ -75,12 +80,30 @@ class AdapterInvoiceRepo(AbstractInvoiceRepository):
                 amount=_to_cents(transaction.amount),
                 registration_date=transaction.registration_date,
                 category_id=transaction.category_id,
+                installment_number=transaction.installment_number,
+                installment_total=transaction.installment_total,
+                purchase_amount=(
+                    purchase_amounts.get(transaction.installment_group_id)
+                    if transaction.installment_group_id
+                    else None
+                ),
             )
-            for transaction in self.session.execute(purchases_query).scalars().all()
+            for transaction in transactions
         ]
         return InvoiceDetail(
             invoice=self._to_entity(invoice=invoice, total=total), purchases=purchases
         )
+
+    def _purchase_amounts(self, group_ids: set[UUID]) -> dict[UUID, Decimal]:
+        """Total of each installment group, over all its installments (any invoice)"""
+        if not group_ids:
+            return {}
+        query = (
+            select(Transaction.installment_group_id, func.sum(Transaction.amount))
+            .where(Transaction.installment_group_id.in_(group_ids))
+            .group_by(Transaction.installment_group_id)
+        )
+        return {group_id: _to_cents(total) for group_id, total in self.session.execute(query).all()}
 
     def pay(self, invoice_id: int, paid_at: date) -> None:
         """Only an unpaid invoice is paid: a concurrent second payment finds no row to update"""
