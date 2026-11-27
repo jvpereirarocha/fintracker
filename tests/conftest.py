@@ -116,7 +116,8 @@ def username_of(session: Session, user_id: int) -> str:
 
 def api_client(pg_session: Session, username: str) -> TestClient:
     """TestClient on the real app, using `pg_session` and logged in as `username`.
-    Clears `app.dependency_overrides` itself: call `reset_api_client` (or use a fixture)"""
+    The overrides it sets are cleared after each test by the autouse
+    `_clear_dependency_overrides` fixture"""
     from app.api.dependencies.base import get_current_user, get_db
     from app.main import app
 
