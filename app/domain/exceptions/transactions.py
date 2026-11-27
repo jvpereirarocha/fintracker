@@ -35,3 +35,8 @@ class InvalidFormatCurrencyException(BaseDomainException):
 class DueDateNotProvidedException(BaseDomainException):
     def __init__(self, message: str) -> None:
         super().__init__(message=message, name="DueDateNotProvided", type=ExceptionType.BAD_REQUEST)
+
+
+class InvalidPaymentException(BaseDomainException):
+    def __init__(self, message: str) -> None:
+        super().__init__(message=message, name="InvalidPayment", type=ExceptionType.BAD_REQUEST)
