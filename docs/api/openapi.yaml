@@ -235,6 +235,8 @@ paths:
           $ref: "#/components/responses/TransactionBadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/TransactionConflict"
         "404":
           description: |
             Usuário, categoria (`Category <nome> not found`), conta (`Account with id <id> not
@@ -284,6 +286,12 @@ paths:
         cartão: editar qualquer parcela vale para o **grupo inteiro**, que é regenerado
         (as transações antigas são removidas e novas são criadas, com novos `id`). A fatura
         que ficar sem compras é removida. Compra de fatura paga não pode ser alterada (400).
+
+        O corpo descreve a **compra inteira**, não a parcela: envie `amount` = `purchaseAmount`,
+        `registrationDate` = `purchaseDate` e `installments` = N (de `installment` `k/N`) da
+        parcela obtida no `GET`. Caso contrário o grupo é substituído pelo que for enviado
+        (ex.: reenviar `amount`/`registrationDate` da parcela 2/3 com `installments` = 1
+        transforma a compra em uma única compra com o valor de uma parcela).
       operationId: updateTransaction
       requestBody:
         required: true
@@ -304,6 +312,8 @@ paths:
           $ref: "#/components/responses/TransactionBadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/TransactionConflict"
         "404":
           description: |
             Usuário, categoria, conta ou cartão inexistente, ou transação
@@ -1196,6 +1206,10 @@ components:
           description: |
             Número de parcelas. Maior que 1 só com `credit_card`. Cada parcela cai em uma
             fatura consecutiva; o valor total deve render ao menos R$ 0,01 por parcela.
+            Com `amount` = valor **total** da compra e `registrationDate` = data da compra
+            (parcela 1). No `PUT` de qualquer parcela o grupo inteiro é regenerado: envie
+            `amount` = `purchaseAmount`, `registrationDate` = `purchaseDate` e `installments` = N
+            (de `installment`), senão o grupo é substituído pelo que for enviado.
     TransactionResponse:
       type: object
       required:
@@ -1230,6 +1244,20 @@ components:
           type: [string, "null"]
           description: "Parcela no formato `k/N` (ex.: `2/3`); `null` quando não parcelada."
           example: "2/3"
+        purchaseAmount:
+          description: |
+            Valor total da compra parcelada (soma das parcelas do grupo), no formato de
+            `amount`; `null` quando não parcelada. É o `amount` a enviar no `PUT`.
+          oneOf:
+            - $ref: "#/components/schemas/BrlAmount"
+            - type: "null"
+        purchaseDate:
+          description: |
+            Data da compra parcelada (`registrationDate` da parcela 1), DD/MM/YYYY; `null`
+            quando não parcelada. É a `registrationDate` a enviar no `PUT`.
+          oneOf:
+            - $ref: "#/components/schemas/BrDate"
+            - type: "null"
     TransactionOrInstallments:
       description: |
         Objeto único, ou lista (ordenada por parcela) quando a operação gerou mais de uma
@@ -1663,10 +1691,23 @@ components:
         - `A compra cairia na fatura que vence em DD/MM/AAAA, já fechada em DD/MM/AAAA`
           (cartão com dia alterado: a data da compra é posterior ao fechamento de uma fatura
           já existente do mês)
+        - `A data da compra está fora do intervalo permitido` (compra no cartão cujas
+          parcelas/faturas passariam do ano 9999)
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
+    TransactionConflict:
+      description: |
+        `Já existe uma despesa com essa descrição e data de vencimento`: já há uma despesa do
+        usuário com a mesma `description` e `dueDate`. Não se aplica a compras no cartão
+        (`paymentMethod = credit_card`), que podem repetir descrição e vencimento.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            detail: Já existe uma despesa com essa descrição e data de vencimento
     ValidationError:
       description: Payload/parâmetros fora do schema (padrão FastAPI)
       content:
