@@ -111,10 +111,12 @@ async def create_transaction(
         transaction_status=payload.transaction_status,
     )
 
-    return await use_case.execute(
+    # temporary: the response returns a single object until it supports installment lists
+    result = await use_case.execute(
         new_transaction=new_transaction,
         username=current_user.sub,
     )
+    return result[0]
 
 
 @transactions_router.put(
@@ -139,11 +141,13 @@ async def update_transaction(
         transaction_status=payload.transaction_status,
     )
 
-    return await use_case.execute(
+    # temporary: the response returns a single object until it supports installment lists
+    result = await use_case.execute(
         transaction_id=transaction_id,
         edit_transaction=edit_transaction,
         username=current_user.sub,
     )
+    return result[0]
 
 
 @transactions_router.delete(
