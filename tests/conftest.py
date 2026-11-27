@@ -12,6 +12,7 @@ from app.infra.configs.settings import Settings
 from app.infra.database.orm_account import BankAccount
 from app.infra.database.orm_bank import Bank
 from app.infra.database.orm_card import CreditCard
+from app.infra.database.orm_category import Category
 from app.infra.database.orm_user import User
 
 
@@ -94,3 +95,12 @@ def seed_card(session: Session) -> tuple[int, int, int]:
     user_id = seed_user(session)
     account_id = seed_account(session, user_id)
     return user_id, account_id, seed_card_for(session, user_id, account_id)
+
+
+def seed_category(session: Session) -> int:
+    category = Category(  # type: ignore[call-arg]
+        name="Teste", description="Categoria de teste", updated_at=datetime.now()
+    )
+    session.add(category)
+    session.flush()
+    return category.category_id
