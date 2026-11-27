@@ -166,6 +166,20 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/TransactionStatus"
+        - name: accountId
+          in: query
+          description: |
+            Só transações com `accountId` igual (pagamentos em dinheiro/pix). Compras no cartão
+            não têm `accountId`; use `cardId` para encontrá-las.
+          schema: { type: integer }
+        - name: cardId
+          in: query
+          description: Só compras no cartão informado.
+          schema: { type: integer }
+        - name: paymentMethod
+          in: query
+          schema:
+            $ref: "#/components/schemas/PaymentMethod"
         - name: itemsPerPage
           in: query
           description: Tamanho da página (sem limite máximo nesta rota).
@@ -191,6 +205,16 @@ paths:
     post:
       tags: [transactions]
       summary: Cria transação
+      description: |
+        Sem `paymentMethod` o comportamento é o legado. Com `paymentMethod = credit_card` a compra
+        é alocada automaticamente em uma fatura do cartão (criada se ainda não existir); `status`
+        e `dueDate` enviados pelo cliente são **ignorados** (a compra fica `not_paid` com
+        `dueDate` = vencimento da fatura) e a regra de duplicidade (409) não se aplica.
+
+        Com `installments` > 1 a compra gera uma transação por parcela (mesmo `description`,
+        uma por fatura consecutiva) e a resposta é uma **lista**; caso contrário, um objeto.
+        O valor de cada parcela é o total dividido por N, arredondado para baixo em centavos;
+        as sobras de centavos vão para a parcela 1 (R$ 100,00 em 3x → 33,34 + 33,33 + 33,33).
       operationId: createTransaction
       requestBody:
         required: true
@@ -200,17 +224,21 @@ paths:
               $ref: "#/components/schemas/SaveTransactionRequest"
       responses:
         "201":
-          description: Transação criada
+          description: |
+            Transação criada. Lista de transações quando houver mais de uma (parcelamento
+            `installments` > 1); objeto único caso contrário.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TransactionResponse"
+                $ref: "#/components/schemas/TransactionOrInstallments"
         "400":
           $ref: "#/components/responses/TransactionBadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Usuário ou categoria (`Category <nome> not found`) inexistente
+          description: |
+            Usuário, categoria (`Category <nome> not found`), conta (`Account with id <id> not
+            found`) ou cartão (`Card with id <id> not found`) inexistente ou de outro usuário
           content:
             application/json:
               schema:
@@ -237,7 +265,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Usuário ou transação (`Transaction with id <id> not found`) inexistente
+          description: |
+            Usuário ou transação (`Transaction with id <id> not found`) inexistente ou de outro
+            usuário (nunca 403)
           content:
             application/json:
               schema:
@@ -249,6 +279,11 @@ paths:
     put:
       tags: [transactions]
       summary: Substitui transação (update completo)
+      description: |
+        Mesmas regras do `POST`. Transação legada (sem `paymentMethod`) mantém o `id`. Compra no
+        cartão: editar qualquer parcela vale para o **grupo inteiro**, que é regenerado
+        (as transações antigas são removidas e novas são criadas, com novos `id`). A fatura
+        que ficar sem compras é removida. Compra de fatura paga não pode ser alterada (400).
       operationId: updateTransaction
       requestBody:
         required: true
@@ -258,17 +293,21 @@ paths:
               $ref: "#/components/schemas/SaveTransactionRequest"
       responses:
         "200":
-          description: Transação atualizada
+          description: |
+            Transação atualizada. Lista quando houver mais de uma transação (parcelamento);
+            objeto único caso contrário.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TransactionResponse"
+                $ref: "#/components/schemas/TransactionOrInstallments"
         "400":
           $ref: "#/components/responses/TransactionBadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Usuário ou categoria inexistente
+          description: |
+            Usuário, categoria, conta ou cartão inexistente, ou transação
+            (`Transaction with id <id> not found`) inexistente ou de outro usuário
           content:
             application/json:
               schema:
@@ -276,24 +315,29 @@ paths:
         "422":
           $ref: "#/components/responses/ValidationError"
         "500":
-          description: |
-            Erro genérico. Hoje ocorre quando `transaction_id` não existe
-            (use case não valida existência antes do update).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
+          $ref: "#/components/responses/InternalError"
     delete:
       tags: [transactions]
       summary: Remove transação
+      description: |
+        Compra parcelada no cartão: remove o grupo inteiro de parcelas. Fatura que ficar sem
+        compras é removida.
       operationId: deleteTransaction
       responses:
         "204":
           description: Removida, sem corpo
+        "400":
+          description: "`A compra pertence a uma fatura paga e não pode ser alterada`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "404":
-          description: Usuário ou transação inexistente
+          description: |
+            Usuário ou transação (`Transaction with id <id> not found`) inexistente ou de outro
+            usuário
           content:
             application/json:
               schema:
@@ -680,7 +724,9 @@ paths:
         "204":
           description: Removida, sem corpo
         "400":
-          description: "`A conta possui cartões vinculados e não pode ser excluída`"
+          description: |
+            - `A conta possui cartões vinculados e não pode ser excluída`
+            - `A conta possui transações vinculadas e não pode ser excluída`
           content:
             application/json:
               schema:
@@ -849,8 +895,9 @@ paths:
       description: |
         Ordenadas da mais recente para a mais antiga (ano e mês de referência). O mês de
         referência é o mês do **vencimento**. Status e total são calculados na leitura.
-        Faturas passam a existir quando compras no cartão forem registradas (próxima etapa);
-        até lá a lista vem vazia.
+        Faturas são criadas automaticamente quando uma compra no cartão é registrada
+        (`POST /api/v1/transactions/` com `paymentMethod = credit_card`) e removidas quando
+        ficam sem compras (se ainda não pagas).
       operationId: listInvoices
       parameters:
         - name: year
@@ -896,6 +943,55 @@ paths:
           description: |
             Usuário, cartão (`Card with id <id> not found`) ou fatura
             (`Invoice with id <id> not found`, inclusive fatura de outro cartão) inexistente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ValidationError"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/cards/{card_id}/invoices/{invoice_id}/pay:
+    parameters:
+      - $ref: "#/components/parameters/CardId"
+      - $ref: "#/components/parameters/InvoiceId"
+    post:
+      tags: [cards]
+      summary: Paga a fatura
+      description: |
+        Marca a fatura como paga (`paidAt`) e as compras dela como `already_paid`. O valor
+        passa a ser debitado do saldo da conta do cartão na data do pagamento. O corpo é
+        opcional; sem `paidAt` usa a data de hoje. Fatura paga não recebe, perde nem altera
+        compras.
+      operationId: payInvoice
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayInvoiceRequest"
+      responses:
+        "200":
+          description: Fatura paga (com as compras)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvoiceDetailResponse"
+        "400":
+          description: |
+            - `A fatura já está paga`
+            - `Formato incorreto para a data. Deve ter o formato DD/MM/YYYY. Exemplo: 13/11/2025`
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: |
+            Usuário, cartão (`Card with id <id> not found`) ou fatura
+            (`Invoice with id <id> not found`) inexistente ou de outro usuário
           content:
             application/json:
               schema:
@@ -979,6 +1075,13 @@ components:
         `income` aceita só `received`.
         `expense` aceita `not_paid`, `paying`, `already_paid`.
 
+    PaymentMethod:
+      type: string
+      enum: [cash, pix, credit_card]
+      description: |
+        Meio de pagamento; `null`/omitido = nenhum (transação legada).
+        `cash` e `pix` exigem `accountId`; `credit_card` exige `cardId` e só vale para despesas.
+
     # ---------- erros
     ErrorResponse:
       type: object
@@ -1060,7 +1163,10 @@ components:
         registrationDate:
           $ref: "#/components/schemas/BrDate"
         dueDate:
-          description: Obrigatório quando `typeOfTransaction = expense`.
+          description: |
+            Obrigatório quando `typeOfTransaction = expense`, exceto em compras no cartão
+            (`paymentMethod = credit_card`), onde é opcional e **ignorado** (vale o vencimento
+            da fatura).
           oneOf:
             - $ref: "#/components/schemas/BrDate"
             - type: "null"
@@ -1069,7 +1175,27 @@ components:
           description: Nome de categoria existente.
           example: Moradia
         status:
-          $ref: "#/components/schemas/TransactionStatus"
+          description: Em compras no cartão é aceito mas **ignorado** (fica `not_paid`).
+          allOf:
+            - $ref: "#/components/schemas/TransactionStatus"
+        paymentMethod:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentMethod"
+            - type: "null"
+        accountId:
+          type: [integer, "null"]
+          description: Obrigatório para `cash`/`pix`; proibido nos demais casos.
+        cardId:
+          type: [integer, "null"]
+          description: Obrigatório para `credit_card`; proibido nos demais casos.
+        installments:
+          type: integer
+          minimum: 1
+          maximum: 96
+          default: 1
+          description: |
+            Número de parcelas. Maior que 1 só com `credit_card`. Cada parcela cai em uma
+            fatura consecutiva; o valor total deve render ao menos R$ 0,01 por parcela.
     TransactionResponse:
       type: object
       required:
@@ -1090,6 +1216,37 @@ components:
           description: DD/MM/YYYY, ou string vazia `""` quando ausente.
           example: "10/12/2025"
         categoryId: { type: [integer, "null"], example: 3 }
+        paymentMethod:
+          oneOf:
+            - $ref: "#/components/schemas/PaymentMethod"
+            - type: "null"
+        accountId: { type: [integer, "null"], example: 1 }
+        cardId: { type: [integer, "null"], example: 1 }
+        invoiceId:
+          type: [integer, "null"]
+          description: Fatura da compra (definida pelo sistema); `null` fora do cartão.
+          example: 7
+        installment:
+          type: [string, "null"]
+          description: "Parcela no formato `k/N` (ex.: `2/3`); `null` quando não parcelada."
+          example: "2/3"
+    TransactionOrInstallments:
+      description: |
+        Objeto único, ou lista (ordenada por parcela) quando a operação gerou mais de uma
+        transação ou a requisição tinha `installments` > 1.
+      oneOf:
+        - $ref: "#/components/schemas/TransactionResponse"
+        - type: array
+          items:
+            $ref: "#/components/schemas/TransactionResponse"
+    PayInvoiceRequest:
+      type: object
+      properties:
+        paidAt:
+          description: Data do pagamento. Omitido/`null` → hoje.
+          oneOf:
+            - $ref: "#/components/schemas/BrDate"
+            - type: "null"
     PaginatedTransactions:
       allOf:
         - $ref: "#/components/schemas/PaginationMeta"
@@ -1211,8 +1368,13 @@ components:
           allOf:
             - $ref: "#/components/schemas/SignedBrlAmountResponse"
           description: |
-            Saldo atual. Por enquanto igual a `initialBalance`; passa a considerar transações
-            (pix/dinheiro) e faturas pagas quando os meios de pagamento forem implementados.
+            Saldo atual, calculado na leitura (nunca armazenado), considerando só movimentos
+            com data a partir de `initialBalanceDate`:
+            `initialBalance` + receitas recebidas (`received`) em dinheiro/pix na conta
+            − despesas pagas (`already_paid`) em dinheiro/pix na conta (data: `registrationDate`)
+            − compras no cartão pagas dos cartões da conta (data: pagamento da fatura,
+            `paidAt`). Compras de fatura não paga não afetam o saldo. Se o cartão mudar de conta,
+            suas compras pagas passam a contar na conta atual dele.
         cards:
           type: array
           description: Cartões vinculados à conta, por `cardId` crescente.
@@ -1487,7 +1649,20 @@ components:
         - `Formato incorreto para o valor. Deve ter o formato R$ 1.000,00`
         - `Formato incorreto para a data. Deve ter o formato DD/MM/YYYY. Exemplo: 13/11/2025`
         - `O status não é válido para receitas` / `O status não é válido para despesas`
-        - `A data de vencimento deve ser informada para despesas`
+        - `A data de vencimento deve ser informada para despesas` (não vale para compras no
+          cartão)
+        - `O cartão de crédito só pode ser usado em despesas`
+        - `Informe a conta para pagamentos em dinheiro ou pix`
+        - `Informe o cartão para pagamentos no cartão de crédito`
+        - `A conta só pode ser informada para pagamentos em dinheiro ou pix`
+        - `O cartão só pode ser informado para pagamentos no cartão de crédito`
+        - `O parcelamento só é permitido no cartão de crédito`
+        - `O valor é pequeno demais para o número de parcelas`
+        - `A compra cairia em uma fatura já paga`
+        - `A compra pertence a uma fatura paga e não pode ser alterada`
+        - `A compra cairia na fatura que vence em DD/MM/AAAA, já fechada em DD/MM/AAAA`
+          (cartão com dia alterado: a data da compra é posterior ao fechamento de uma fatura
+          já existente do mês)
       content:
         application/json:
           schema:
