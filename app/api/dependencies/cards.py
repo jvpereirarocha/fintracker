@@ -11,6 +11,7 @@ from app.usecases.cards.delete_card import DeleteCardUseCase
 from app.usecases.cards.edit_card import UpdateCardUseCase
 from app.usecases.cards.list_cards import GetOneCardUseCase, ListCardsUseCase
 from app.usecases.invoices.list_invoices import GetOneInvoiceUseCase, ListInvoicesUseCase
+from app.usecases.invoices.pay_invoice import PayInvoiceUseCase
 
 
 async def get_list_cards_use_case(db: Session = Depends(get_db)) -> ListCardsUseCase:
@@ -57,6 +58,14 @@ async def get_list_invoices_use_case(db: Session = Depends(get_db)) -> ListInvoi
 
 async def get_one_invoice_use_case(db: Session = Depends(get_db)) -> GetOneInvoiceUseCase:
     return GetOneInvoiceUseCase(
+        user_repo=AdapterUserRepo(session=db),
+        card_repo=AdapterCardRepo(session=db),
+        invoice_repo=AdapterInvoiceRepo(session=db),
+    )
+
+
+async def get_pay_invoice_use_case(db: Session = Depends(get_db)) -> PayInvoiceUseCase:
+    return PayInvoiceUseCase(
         user_repo=AdapterUserRepo(session=db),
         card_repo=AdapterCardRepo(session=db),
         invoice_repo=AdapterInvoiceRepo(session=db),

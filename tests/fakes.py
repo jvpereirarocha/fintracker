@@ -209,3 +209,9 @@ class FakeInvoiceRepo(AbstractInvoiceRepository):
             if detail.invoice.invoice_id == invoice_id and detail.invoice.card_id == card_id:
                 return detail
         return None
+
+    def pay(self, invoice_id: int, paid_at: date) -> None:
+        for index, detail in enumerate(self.invoices):
+            if detail.invoice.invoice_id == invoice_id:
+                paid = replace(detail.invoice, paid_at=paid_at)
+                self.invoices[index] = replace(detail, invoice=paid)

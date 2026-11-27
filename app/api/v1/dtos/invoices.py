@@ -1,9 +1,10 @@
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_serializer
 
+from app.api.v1.dtos.parsers import parse_br_date
 from app.domain.business_logic.conversor import (
     format_date_to_brazilian_date_text_format,
     format_decimal_to_brl_format,
@@ -84,3 +85,11 @@ class InvoiceDetailResponse(InvoiceResponse):
             **_invoice_fields(view),
             purchases=[InvoicePurchaseResponse.model_validate(p) for p in view.purchases],
         )
+
+
+class PayInvoiceRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    paid_at: Annotated[date | None, BeforeValidator(parse_br_date)] = Field(
+        default=None, alias="paidAt"
+    )

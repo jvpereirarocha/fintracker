@@ -97,3 +97,24 @@ def test_fetch_one_with_other_card_returns_none(pg_session: Session) -> None:
 
     repo = AdapterInvoiceRepo(session=pg_session)
     assert repo.fetch_one(invoice_id=invoice_id, card_id=other_card) is None
+
+
+def test_pay_sets_paid_at_and_marks_purchases_already_paid(pg_session: Session) -> None:
+    user_id, _, card_id = seed_card(pg_session)
+    invoice_id = _add_invoice(pg_session, card_id, 2026, 11)
+    other_invoice = _add_invoice(pg_session, card_id, 2026, 12)
+    first = _add_purchase(pg_session, user_id, invoice_id, "Uber", "15.50", 20)
+    untouched = _add_purchase(pg_session, user_id, other_invoice, "Mercado", "10.00", 21)
+
+    repo = AdapterInvoiceRepo(session=pg_session)
+    repo.pay(invoice_id=invoice_id, paid_at=date(2026, 11, 9))
+
+    pg_session.expire_all()
+    detail = repo.fetch_one(invoice_id=invoice_id, card_id=card_id)
+    assert detail is not None
+    assert detail.invoice.paid_at == date(2026, 11, 9)
+    assert pg_session.get(Transaction, first).status == "already_paid"  # type: ignore[union-attr]
+    assert pg_session.get(Transaction, untouched).status == "not_paid"  # type: ignore[union-attr]
+    other = repo.fetch_one(invoice_id=other_invoice, card_id=card_id)
+    assert other is not None
+    assert other.invoice.paid_at is None

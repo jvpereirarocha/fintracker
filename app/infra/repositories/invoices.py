@@ -1,10 +1,12 @@
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session as SQLAlchemySession
 
 from app.domain.abstractions.repositories import AbstractInvoiceRepository
 from app.domain.entities.invoices import InvoiceDetail, InvoiceEntity, InvoicePurchase
+from app.domain.value_objects.transactions import TransactionStatus
 from app.infra.database.orm_invoice import Invoice
 from app.infra.database.orm_transaction import Transaction
 
@@ -78,3 +80,14 @@ class AdapterInvoiceRepo(AbstractInvoiceRepository):
         return InvoiceDetail(
             invoice=self._to_entity(invoice=invoice, total=total), purchases=purchases
         )
+
+    def pay(self, invoice_id: int, paid_at: date) -> None:
+        self.session.execute(
+            update(Transaction)
+            .where(Transaction.invoice_id == invoice_id)
+            .values(status=TransactionStatus.ALREADY_PAID.value)
+        )
+        self.session.execute(
+            update(Invoice).where(Invoice.invoice_id == invoice_id).values(paid_at=paid_at)
+        )
+        self.session.commit()
