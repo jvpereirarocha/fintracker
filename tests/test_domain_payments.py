@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -112,8 +113,8 @@ def test_validate_payment_accepts_legacy_and_valid_combinations():
     validate_payment(TypeOfTransaction.EXPENSE, PaymentMethod.CREDIT_CARD, None, 1, 96)
 
 
-def _save(**overrides):
-    values = {
+def _save(**overrides: Any) -> SaveTransaction:
+    values: dict[str, Any] = {
         "description": "Mercado",
         "amount": Decimal("10.00"),
         "type_of_transaction": "expense",
