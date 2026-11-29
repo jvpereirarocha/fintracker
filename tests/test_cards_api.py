@@ -19,6 +19,7 @@ from app.api.dependencies.cards import (
     get_pay_invoice_use_case,
     get_update_card_use_case,
 )
+from app.api.v1.dtos.invoices import InvoicePurchaseResponse
 from app.domain.entities.accounts import SaveAccount
 from app.domain.entities.banks import BankEntity
 from app.domain.entities.cards import SaveCard
@@ -266,6 +267,8 @@ def test_get_invoice_detail_lists_purchases(client: TestClient, cards: FakeCardR
             "amount": "R$ 1.150,50",
             "registrationDate": "20/10/2026",
             "categoryId": 3,
+            "installment": None,
+            "purchaseAmount": None,
         }
     ]
 
@@ -319,3 +322,22 @@ def test_pay_twice_returns_400(client: TestClient, cards: FakeCardRepo) -> None:
 
     assert response.status_code == 400
     assert "A fatura já está paga" in response.text
+
+
+def test_invoice_purchase_response_shows_installment_and_purchase_amount() -> None:
+    purchase = InvoicePurchase(
+        transaction_id=10,
+        description="Notebook",
+        amount=Decimal("450.00"),
+        registration_date=date(2026, 11, 6),
+        category_id=None,
+        installment_number=2,
+        installment_total=10,
+        purchase_amount=Decimal("4500.00"),
+    )
+
+    body = InvoicePurchaseResponse.model_validate(purchase).model_dump(by_alias=True)
+
+    assert body["installment"] == "2/10"
+    assert body["purchaseAmount"] == "R$ 4.500,00"
+    assert body["amount"] == "R$ 450,00"

@@ -1555,13 +1555,34 @@ components:
               description: Compras por data de lançamento crescente.
               items:
                 type: object
-                required: [transactionId, description, amount, registrationDate, categoryId]
+                required:
+                  [
+                    transactionId,
+                    description,
+                    amount,
+                    registrationDate,
+                    categoryId,
+                    installment,
+                    purchaseAmount,
+                  ]
                 properties:
                   transactionId: { type: integer, example: 9 }
                   description: { type: string, example: Mercado }
-                  amount: { $ref: "#/components/schemas/BrlAmount" }
+                  amount:
+                    allOf:
+                      - $ref: "#/components/schemas/BrlAmount"
+                    description: Valor desta compra (numa parcelada, o valor da parcela).
                   registrationDate: { $ref: "#/components/schemas/BrDate" }
                   categoryId: { type: [integer, "null"], example: 3 }
+                  installment:
+                    type: [string, "null"]
+                    example: "2/10"
+                    description: Parcela/total da compra parcelada; `null` se não parcelada.
+                  purchaseAmount:
+                    description: Valor total da compra parcelada (todas as parcelas); `null` se não parcelada.
+                    oneOf:
+                      - $ref: "#/components/schemas/BrlAmount"
+                      - type: "null"
 
     # ---------- dashboards
     DashboardResponse:

@@ -2,7 +2,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_serializer
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_serializer,
+)
 
 from app.api.v1.dtos.parsers import parse_br_date
 from app.domain.business_logic.conversor import (
@@ -21,9 +28,26 @@ class InvoicePurchaseResponse(BaseModel):
     amount: Decimal
     registration_date: date = Field(serialization_alias="registrationDate")
     category_id: int | None = Field(serialization_alias="categoryId")
+    installment_number: int | None = Field(default=None, exclude=True)
+    installment_total: int | None = Field(default=None, exclude=True)
+    purchase_amount: Decimal | None = Field(default=None, serialization_alias="purchaseAmount")
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def installment(self) -> str | None:
+        """ "k/N" on installments, None otherwise"""
+        if self.installment_number is None or self.installment_total is None:
+            return None
+        return f"{self.installment_number}/{self.installment_total}"
 
     @field_serializer("amount")
     def serialize_amount(self, amount: Decimal) -> str:
+        return format_decimal_to_brl_format(amount=amount)
+
+    @field_serializer("purchase_amount")
+    def serialize_purchase_amount(self, amount: Decimal | None) -> str | None:
+        if amount is None:
+            return None
         return format_decimal_to_brl_format(amount=amount)
 
     @field_serializer("registration_date")

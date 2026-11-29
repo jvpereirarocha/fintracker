@@ -34,6 +34,10 @@ class InvoicePurchase:
     amount: Decimal
     registration_date: date
     category_id: int | None
+    # installments only: k/N and the whole purchase's total
+    installment_number: int | None = None
+    installment_total: int | None = None
+    purchase_amount: Decimal | None = None
 
 
 @dataclass(frozen=True)
