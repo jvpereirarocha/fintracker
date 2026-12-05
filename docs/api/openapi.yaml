@@ -166,6 +166,16 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/TransactionStatus"
+        - name: orderBy
+          in: query
+          description: |
+            Critério de ordenação, sempre do mais novo para o mais antigo. `registrationDate`
+            ordena pela data de registro (empate desempatado pelo id); `id` ordena pela ordem de
+            criação.
+          schema:
+            type: string
+            enum: [registrationDate, id]
+            default: registrationDate
         - name: accountId
           in: query
           description: |
